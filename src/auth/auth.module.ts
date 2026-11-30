@@ -25,6 +25,7 @@ import { UserRoleAssignment } from '../shared/rbac/user-role-assignments/entitie
     EmailModule,
     TypeOrmModule.forFeature([PasswordReset, UserRoleAssignment]),
     PassportModule,
+    
     SessionsModule,
     JwtModule.registerAsync({
       imports: [ConfigModule],
