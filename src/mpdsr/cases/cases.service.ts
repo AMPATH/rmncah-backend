@@ -1,7 +1,9 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 
@@ -19,7 +21,9 @@ import { validate } from 'class-validator';
 
 import { Case } from './entities/case.entity.js';
 import { CaseContributingFactor } from './entities/case-contributing-factor.entity.js';
+import { CaseContributingFactorSource } from './enums/case-contributing-factor.enum.js';
 import { ContributingFactor } from '../contributing-factors/entities/contributing-factor.entity.js';
+import { CaseRecommendation } from '../recommendations/entities/case-recommendation.entity.js';
 import { MaternalCaseDetail } from './entities/maternal-case-detail.entity.js';
 import { PerinatalCaseDetail } from './entities/perinatal-case-detail.entity.js';
 import { NearMissDetail } from './entities/near-miss-detail.entity.js';
@@ -44,13 +48,32 @@ import { OrganizationLevel } from '../../shared/user-organization-assignments/en
 
 import { Facility } from '../../facilities/entities/facility.entity.js';
 import { CommunityUnit } from '../../locations/community-units/entities/community-unit.entity.js';
-import { Icd11CauseType, Icd11CauseCaseType } from '../causes-of-death/entities/icd11-cause-type.entity.js';
+import { CaseStatusHistory } from './entities/case-status-history.entity.js';
+import { UserRoleAssignment } from '../../shared/rbac/user-role-assignments/entities/user-role-assignment.entity.js';
+import { AccountStatus } from '../../shared/users/enum/users.enum.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
+import { NotificationRecipientsService } from '../notifications/notification-recipients.service.js';
+import { NotificationLinks } from '../notifications/notification-links.js';
+import {
+  NotificationEvent,
+  NotificationResourceType,
+} from '../notifications/enums/notification.enum.js';
+import {
+  Icd11CauseCaseType,
+  Icd11CauseType,
+} from '../causes-of-death/entities/icd11-cause-type.entity.js';
 
 type ClinicalDetails = Record<string, unknown>;
 
 @Injectable()
 export class CasesService {
-  constructor(private readonly dataSource: DataSource) {}
+  private readonly logger = new Logger(CasesService.name);
+
+  constructor(
+    private readonly dataSource: DataSource,
+    private readonly notifications: NotificationsService,
+    private readonly recipients: NotificationRecipientsService,
+  ) {}
 
   // DATE HELPERS
 
@@ -87,6 +110,7 @@ export class CasesService {
   }
 
   // DATE VALIDATION
+
   private validateCaseDates(
     caseType: CaseType,
     rawDateOfBirth: unknown,
@@ -218,13 +242,16 @@ export class CasesService {
 
     const assignment = await manager
       .getRepository(UserOrganizationAssignment)
-      .findOne({
-        where: {
-          id: assignmentId,
-          userId,
-          endDate: IsNull(),
-        },
-      });
+      .createQueryBuilder('assignment')
+      .innerJoinAndSelect('assignment.user', 'user')
+      .where('assignment.id = :assignmentId', { assignmentId })
+      .andWhere('assignment.userId = :userId', { userId })
+      .andWhere('assignment.endDate IS NULL')
+      .andWhere('user.status = :activeStatus', {
+        activeStatus: AccountStatus.ACTIVE,
+      })
+      .andWhere('user.deletedAt IS NULL')
+      .getOne();
 
     if (!assignment) {
       throw new NotFoundException(
@@ -547,14 +574,12 @@ export class CasesService {
         ? Icd11CauseCaseType.MATERNAL
         : Icd11CauseCaseType.PERINATAL;
 
-    const causeType = await manager
-      .getRepository(Icd11CauseType)
-      .findOne({
-        where: {
-          causeId: provisionalCauseId,
-          caseType: expectedCauseType,
-        },
-      });
+    const causeType = await manager.getRepository(Icd11CauseType).findOne({
+      where: {
+        causeId: provisionalCauseId,
+        caseType: expectedCauseType,
+      },
+    });
 
     if (!causeType) {
       throw new BadRequestException(
@@ -653,8 +678,6 @@ export class CasesService {
       }
     }
 
-    // Plain object without undefined keys, so a later Object.assign can
-    // never overwrite a stored column with undefined.
     return this.stripUndefined({ ...(instance as ClinicalDetails) });
   }
 
@@ -760,7 +783,12 @@ export class CasesService {
     }
   }
 
-  // CREATE CASE
+  // REPORTER CONTRIBUTING FACTORS
+  // One CaseContributingFactor row per factor per case. The reporter's
+  // selection maintains reporterSelected and isActive on reporter-origin
+  // rows only (it is only possible while the case is NOTIFIED). A
+  // deselected factor is deactivated, never deleted, and its
+  // recommendations are deactivated with it.
 
   private async saveReporterContributingFactors(
     caseId: string,
@@ -796,12 +824,21 @@ export class CasesService {
     );
 
     const rowsToSave: CaseContributingFactor[] = [];
+    const deselectedRowIds: string[] = [];
 
     for (const row of existingRows) {
+      if (row.source !== CaseContributingFactorSource.REPORTER) {
+        continue;
+      }
+
       const selected = selectedIds.has(row.contributingFactorId);
 
-      row.reporterSelected = selected;
+      if (!selected && row.isActive) {
+        deselectedRowIds.push(row.id);
+      }
 
+      row.reporterSelected = selected;
+      row.isActive = selected;
       rowsToSave.push(row);
     }
 
@@ -815,6 +852,8 @@ export class CasesService {
           caseId,
           contributingFactorId: factorId,
           reporterSelected: true,
+          source: CaseContributingFactorSource.REPORTER,
+          isActive: true,
         }),
       );
     }
@@ -822,7 +861,20 @@ export class CasesService {
     if (rowsToSave.length) {
       await selectionRepository.save(rowsToSave);
     }
+
+    if (deselectedRowIds.length) {
+      await manager.getRepository(CaseRecommendation).update(
+        {
+          caseId,
+          caseContributingFactorId: In(deselectedRowIds),
+          isActive: true,
+        },
+        { isActive: false },
+      );
+    }
   }
+
+  // CREATE CASE
 
   async createCase(
     dto: CreateCaseDto,
@@ -845,7 +897,7 @@ export class CasesService {
       validatedDetails,
     );
 
-    return this.dataSource.transaction(async (manager) => {
+    const createdCase = await this.dataSource.transaction(async (manager) => {
       const assignment = await this.getActiveAssignment(
         reportedBy,
         assignmentId,
@@ -882,9 +934,7 @@ export class CasesService {
         reportedBy,
         dateOfBirth: dto.dateOfBirth,
         gender:
-          dto.caseType === CaseType.PERINATAL
-            ? dto.gender!
-            : Gender.FEMALE,
+          dto.caseType === CaseType.PERINATAL ? dto.gender! : Gender.FEMALE,
         notificationDate: dto.notificationDate,
         comments: dto.comments ?? null,
       });
@@ -951,6 +1001,124 @@ export class CasesService {
         },
       });
     });
+
+    // The case remains a draft until the reporter explicitly submits it.
+    return createdCase;
+  }
+
+  // SUBMIT CASE
+
+  async submitCase(
+    id: string,
+    userId: string,
+    assignmentId: string,
+  ) {
+    // Confirm the case is within the user's active organization scope.
+    const accessibleCase = await this.findOne(id, userId, assignmentId);
+
+    if (accessibleCase.reportedBy !== userId) {
+      throw new ForbiddenException(
+        'Only the original case reporter can submit this case.',
+      );
+    }
+
+    const submittedCase = await this.dataSource.transaction(async (manager) => {
+      const caseRepository = manager.getRepository(Case);
+
+      const caseRecord = await caseRepository
+        .createQueryBuilder('case')
+        .setLock('pessimistic_write')
+        .where('case.id = :id', { id })
+        .getOne();
+
+      if (!caseRecord) {
+        throw new NotFoundException(`Case with ID ${id} was not found.`);
+      }
+
+      if (caseRecord.reportedBy !== userId) {
+        throw new ForbiddenException(
+          'Only the original case reporter can submit this case.',
+        );
+      }
+
+      if (caseRecord.status !== CaseStatus.DRAFT) {
+        throw new ConflictException(
+          `Only draft cases can be submitted. Current status: ${caseRecord.status}.`,
+        );
+      }
+
+      const factors = await manager
+        .getRepository(CaseContributingFactor)
+        .find({
+          where: {
+            caseId: id,
+            reporterSelected: true,
+            isActive: true,
+          },
+        });
+
+      if (factors.length === 0) {
+        throw new BadRequestException(
+          'At least one active contributing factor is required before submission.',
+        );
+      }
+
+      const activeRecommendations = await manager
+        .getRepository(CaseRecommendation)
+        .find({
+          where: {
+            caseId: id,
+            isActive: true,
+          },
+        });
+
+      const factorsWithoutRecommendations = factors.filter(
+        (factor) =>
+          !activeRecommendations.some(
+            (recommendation) =>
+              recommendation.caseContributingFactorId === factor.id,
+          ),
+      );
+
+      if (factorsWithoutRecommendations.length > 0) {
+        throw new BadRequestException(
+          'Every active contributing factor must have at least one active recommendation before submission.',
+        );
+      }
+
+      const previousStatus = caseRecord.status;
+      caseRecord.status = CaseStatus.NOTIFIED;
+
+      await caseRepository.save(caseRecord);
+
+      await manager.getRepository(CaseStatusHistory).save(
+        manager.getRepository(CaseStatusHistory).create({
+          caseId: id,
+          fromStatus: previousStatus,
+          toStatus: CaseStatus.NOTIFIED,
+          changedBy: userId,
+          reason: 'Reporter submitted the completed case.',
+          remarks: null,
+        }),
+      );
+
+      return caseRepository.findOneOrFail({
+        where: { id },
+        relations: {
+          maternalDetails: true,
+          perinatalDetails: true,
+          nearMissDetails: true,
+          contributingFactors: {
+            contributingFactor: true,
+          },
+        },
+      });
+    });
+
+    // Notify the responsible Facility Chair only after submission commits.
+    await this.notifyChairsOfNewCase(submittedCase);
+
+    return submittedCase;
   }
 
   // LIST AND SEARCH CASES
@@ -1099,19 +1267,13 @@ export class CasesService {
         'maternalDetails.provisionalCause',
         'maternalProvisionalCause',
       )
-      .leftJoinAndSelect(
-        'maternalDetails.finalCause',
-        'maternalFinalCause',
-      )
+      .leftJoinAndSelect('maternalDetails.finalCause', 'maternalFinalCause')
       .leftJoinAndSelect('case.perinatalDetails', 'perinatalDetails')
       .leftJoinAndSelect(
         'perinatalDetails.provisionalCause',
         'perinatalProvisionalCause',
       )
-      .leftJoinAndSelect(
-        'perinatalDetails.finalCause',
-        'perinatalFinalCause',
-      )
+      .leftJoinAndSelect('perinatalDetails.finalCause', 'perinatalFinalCause')
       .leftJoinAndSelect('case.nearMissDetails', 'nearMissDetails')
       .where('case.id = :caseId', {
         caseId: id,
@@ -1149,6 +1311,18 @@ export class CasesService {
 
       const caseRepository = manager.getRepository(Case);
 
+      // Lock the case row before loading relations or applying scope checks.
+      // This serializes updates against submission and other case mutations.
+      const lockedCase = await caseRepository
+        .createQueryBuilder('case')
+        .setLock('pessimistic_write')
+        .where('case.id = :caseId', { caseId: id })
+        .getOne();
+
+      if (!lockedCase) {
+        throw new NotFoundException(`Case with ID ${id} was not found.`);
+      }
+
       const queryBuilder = caseRepository
         .createQueryBuilder('case')
         .leftJoinAndSelect('case.maternalDetails', 'maternalDetails')
@@ -1172,18 +1346,18 @@ export class CasesService {
         );
       }
 
-      if (caseRecord.status !== CaseStatus.NOTIFIED) {
+      if (
+        caseRecord.status !== CaseStatus.DRAFT &&
+        caseRecord.status !== CaseStatus.NOTIFIED
+      ) {
         throw new BadRequestException(
-          'Case notification details can only be updated before review starts.',
+          'Case details can only be updated while the case is in draft or notified status.',
         );
       }
 
       // Reporting location, case type, case number and reporter identity
       // are immutable after case creation.
-      const nonNullableFields = [
-        'dateOfBirth',
-        'notificationDate',
-      ] as const;
+      const nonNullableFields = ['dateOfBirth', 'notificationDate'] as const;
 
       for (const field of nonNullableFields) {
         if (dto[field] === null) {
@@ -1206,12 +1380,6 @@ export class CasesService {
       }
 
       if (dto.contributingFactorIds !== undefined) {
-        if (caseRecord.status !== 'NOTIFIED') {
-          throw new BadRequestException(
-            'Reporter contributing factors can only be changed before review starts.',
-          );
-        }
-
         await this.saveReporterContributingFactors(
           caseRecord.id,
           dto.contributingFactorIds,
@@ -1272,6 +1440,8 @@ export class CasesService {
   }
 
   // SOFT DELETE CASE
+  // Administrative archive, separate from the normal closure path.
+
   async softDeleteCase(id: string, userId: string, assignmentId: string) {
     return this.dataSource.transaction(async (manager) => {
       const assignment = await this.getActiveAssignment(
@@ -1304,5 +1474,149 @@ export class CasesService {
         id,
       };
     });
+  }
+
+  // NOTIFY FACILITY CHAIR ON SUBMISSION
+
+  private async notifyChairsOfNewCase(caseRecord: Case): Promise<void> {
+    try {
+      // Community-reported cases go to the responsible facility's Chair.
+      const facilityId =
+        caseRecord.responsibleFacilityId ?? caseRecord.facilityId;
+
+      if (!facilityId) return;
+
+      const chairs = await this.recipients.findFacilityRoleHolders(facilityId, [
+        'FACILITY_CHAIR',
+      ]);
+
+      for (const chairUserId of this.recipients.uniqueUserIds(chairs)) {
+        await this.notifications.notify({
+          recipientUserId: chairUserId,
+          event: NotificationEvent.CASE_SUBMITTED,
+          title: 'New MPDSR case submitted for review',
+          message: [
+            'A new MPDSR case has been submitted and is awaiting committee review.',
+            '',
+            `Case number: ${caseRecord.caseNumber}`,
+            `Case type: ${caseRecord.caseType}`,
+            `Notification date: ${caseRecord.notificationDate}`,
+          ].join('\n'),
+          resourceType: NotificationResourceType.CASE,
+          resourceId: caseRecord.id,
+          actionPath: NotificationLinks.case(caseRecord.id),
+          dedupeKey: caseRecord.id,
+        });
+      }
+    } catch (error) {
+      this.logger.error(
+        `Could not notify Chair of case ${caseRecord.id}`,
+        error instanceof Error ? error.stack : String(error),
+      );
+    }
+  }
+
+  // CLOSE CASE
+  // Only invoked by ApprovalsService, inside its transaction, so the
+  // approval row and the CLOSED status commit together.
+
+  async closeCase(
+    manager: EntityManager,
+    caseId: string,
+    closedBy: string,
+    remarks: string | null,
+  ): Promise<Case> {
+    const repository = manager.getRepository(Case);
+
+    const caseRecord = await repository
+      .createQueryBuilder('case')
+      .setLock('pessimistic_write')
+      .where('case.id = :caseId', { caseId })
+      .getOne();
+
+    if (!caseRecord) {
+      throw new NotFoundException(`Case with ID ${caseId} was not found.`);
+    }
+
+    if (
+      caseRecord.status !== CaseStatus.RESPONSE_IN_PROGRESS &&
+      caseRecord.status !== CaseStatus.REVIEW_COMPLETED
+    ) {
+      throw new ConflictException(
+        `A case cannot be closed while it is ${caseRecord.status}.`,
+      );
+    }
+
+    const previousStatus = caseRecord.status;
+    caseRecord.status = CaseStatus.CLOSED;
+    await repository.save(caseRecord);
+
+    const historyRepository = manager.getRepository(CaseStatusHistory);
+    await historyRepository.save(
+      historyRepository.create({
+        caseId,
+        fromStatus: previousStatus,
+        toStatus: CaseStatus.CLOSED,
+        changedBy: closedBy,
+        reason: 'Case closure approved by the Facility MPDSR Chair.',
+        remarks,
+      }),
+    );
+
+    return caseRecord;
+  }
+
+  // SHARED FACILITY CHAIR CHECK
+  // Used by Reviews, Assignments, Activities and Approvals.
+
+  async assertFacilityChair(
+    manager: EntityManager,
+    userId: string,
+    organizationAssignmentId: string,
+    facilityId: string,
+  ): Promise<void> {
+    const now = new Date();
+
+    const roleAssignment = await manager
+      .getRepository(UserRoleAssignment)
+      .createQueryBuilder('roleAssignment')
+      .innerJoin('roleAssignment.role', 'role')
+      .innerJoin('roleAssignment.user', 'user')
+      .innerJoin(
+        'roleAssignment.organizationAssignment',
+        'organizationAssignment',
+      )
+      .where('roleAssignment.userId = :userId', { userId })
+      .andWhere(
+        'roleAssignment.organizationAssignmentId = :organizationAssignmentId',
+        { organizationAssignmentId },
+      )
+      .andWhere('role.code = :roleCode', { roleCode: 'FACILITY_CHAIR' })
+      .andWhere('role.isActive = :roleActive', { roleActive: true })
+      .andWhere('roleAssignment.revokedAt IS NULL')
+      .andWhere(
+        '(roleAssignment.expiresAt IS NULL OR roleAssignment.expiresAt > :now)',
+        { now },
+      )
+      .andWhere('user.status = :activeStatus', {
+        activeStatus: AccountStatus.ACTIVE,
+      })
+      .andWhere('user.deletedAt IS NULL')
+      .andWhere('organizationAssignment.userId = :userId', { userId })
+      .andWhere('organizationAssignment.level = :level', {
+        level: OrganizationLevel.FACILITY,
+      })
+      .andWhere('organizationAssignment.facilityId = :facilityId', {
+        facilityId,
+      })
+      .andWhere('organizationAssignment.endDate IS NULL')
+      .andWhere('organizationAssignment.startDate <= :now', { now })
+      .getOne();
+
+    if (!roleAssignment) {
+      throw new ForbiddenException(
+        'Only an active Facility MPDSR Chair assigned to the case responsible facility can perform this action.',
+      );
+    }
   }
 }
