@@ -4,16 +4,20 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Logger,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { EntityManager, Repository } from 'typeorm';
 
 import { CasesService } from '../cases/cases.service.js';
+import { RecommendationEscalationsService } from '../recommendation-escalations/recommendation-escalations.service.js';
 import { Case } from '../cases/entities/case.entity.js';
 import { CaseStatusHistory } from '../cases/entities/case-status-history.entity.js';
+import { CaseContributingFactor } from '../cases/entities/case-contributing-factor.entity.js';
 import { CaseStatus } from '../cases/enums/case.enum.js';
 import { CaseRecommendation } from '../recommendations/entities/case-recommendation.entity.js';
-import { CaseRecommendationReviewStatus } from '../recommendations/enums/case-recommendation.enum.js';
+import { RecommendationCompletionSubmission } from '../recommendation-activities/entities/recommendation-completion-submission.entity.js';
+import { RecommendationCompletionStatus } from '../recommendation-activities/enums/recommendation-completion-status.enum.js';
 
 import { User } from '../../shared/users/entities/user.entity.js';
 import { AccountStatus } from '../../shared/users/enum/users.enum.js';
@@ -34,10 +38,22 @@ import {
   RecommendationClassification,
 } from './enums/recommendation-assignment.enum.js';
 
+import { NotificationsService } from '../notifications/notifications.service.js';
+import { NotificationRecipientsService } from '../notifications/notification-recipients.service.js';
+import { NotificationLinks } from '../notifications/notification-links.js';
+import {
+  NotificationEvent,
+  NotificationResourceType,
+} from '../notifications/enums/notification.enum.js';
+
 @Injectable()
 export class RecommendationAssignmentsService {
+  private readonly logger = new Logger(RecommendationAssignmentsService.name);
   constructor(
     private readonly casesService: CasesService,
+    private readonly notifications: NotificationsService,
+    private readonly recipients: NotificationRecipientsService,
+    private readonly recommendationEscalationsService: RecommendationEscalationsService,
 
     @InjectRepository(CaseRecommendation)
     private readonly recommendationRepository: Repository<CaseRecommendation>,
@@ -64,19 +80,153 @@ export class RecommendationAssignmentsService {
     private readonly communityUnitRepository: Repository<CommunityUnit>,
   ) {}
 
+  async findEligibleAssignees(
+    recommendationId: string,
+    targetLevel: RecommendationAssignmentLevel,
+    userId: string,
+    organizationAssignmentId: string,
+  ) {
+    const recommendation = await this.recommendationRepository.findOne({
+      where: { id: recommendationId },
+    });
+
+    if (!recommendation) {
+      throw new NotFoundException('Recommendation was not found.');
+    }
+
+    // Enforce the caller's normal case-data access scope.
+    const caseRecord = await this.casesService.findOne(
+      recommendation.caseId,
+      userId,
+      organizationAssignmentId,
+    );
+
+    const responsibleFacilityId =
+      caseRecord.responsibleFacilityId ?? caseRecord.facilityId;
+
+    if (!responsibleFacilityId) {
+      throw new BadRequestException(
+        'The case does not have a responsible facility for organisation-level assignment.',
+      );
+    }
+
+    // Only the active Facility MPDSR Chair may retrieve eligible assignees
+    // for recommendations belonging to this facility's cases.
+    await this.casesService.assertFacilityChair(
+      this.recommendationRepository.manager,
+      userId,
+      organizationAssignmentId,
+      responsibleFacilityId,
+    );
+
+    const responsibleFacility = await this.facilityRepository.findOne({
+      where: {
+        id: responsibleFacilityId,
+        isActive: true,
+      },
+      relations: {
+        subCounty: {
+          county: true,
+        },
+      },
+    });
+
+    if (
+      !responsibleFacility ||
+      !responsibleFacility.subCounty ||
+      !responsibleFacility.subCounty.county
+    ) {
+      throw new BadRequestException(
+        'The case responsible facility, subcounty, or county does not exist or is inactive.',
+      );
+    }
+
+    const targetIdByLevel: Record<RecommendationAssignmentLevel, string | null> = {
+      [RecommendationAssignmentLevel.COUNTY]:
+        responsibleFacility.subCounty.countyId,
+      [RecommendationAssignmentLevel.SUB_COUNTY]:
+        responsibleFacility.subCountyId,
+      [RecommendationAssignmentLevel.FACILITY]:
+        responsibleFacility.id,
+      [RecommendationAssignmentLevel.COMMUNITY]:
+        caseRecord.communityUnitId ?? null,
+    };
+
+    const targetId = targetIdByLevel[targetLevel];
+
+    if (!targetId) {
+      throw new BadRequestException(
+        'The selected target level is not available for this case.',
+      );
+    }
+
+    // Reuse the same target validation as assignment creation/reassignment.
+    await this.validateTarget(
+      this.recommendationRepository.manager,
+      caseRecord,
+      targetLevel,
+      targetId,
+    );
+
+    const levelByTarget: Record<RecommendationAssignmentLevel, OrganizationLevel> = {
+      [RecommendationAssignmentLevel.COUNTY]: OrganizationLevel.COUNTY,
+      [RecommendationAssignmentLevel.SUB_COUNTY]: OrganizationLevel.SUB_COUNTY,
+      [RecommendationAssignmentLevel.FACILITY]: OrganizationLevel.FACILITY,
+      [RecommendationAssignmentLevel.COMMUNITY]: OrganizationLevel.COMMUNITY,
+    };
+
+    const columnByTarget: Record<RecommendationAssignmentLevel, string> = {
+      [RecommendationAssignmentLevel.COUNTY]: 'countyId',
+      [RecommendationAssignmentLevel.SUB_COUNTY]: 'subCountyId',
+      [RecommendationAssignmentLevel.FACILITY]: 'facilityId',
+      [RecommendationAssignmentLevel.COMMUNITY]: 'communityUnitId',
+    };
+
+    const now = new Date();
+    const assignments = await this.userOrganizationAssignmentRepository
+      .createQueryBuilder('organizationAssignment')
+      .innerJoinAndSelect('organizationAssignment.user', 'user')
+      .where('organizationAssignment.level = :level', {
+        level: levelByTarget[targetLevel],
+      })
+      .andWhere(
+        `organizationAssignment.${columnByTarget[targetLevel]} = :targetId`,
+        { targetId },
+      )
+      .andWhere('organizationAssignment.endDate IS NULL')
+      .andWhere('organizationAssignment.startDate <= :now', { now })
+      .andWhere('user.status = :activeStatus', {
+        activeStatus: AccountStatus.ACTIVE,
+      })
+      .andWhere('user.deletedAt IS NULL')
+      .orderBy('user.lastName', 'ASC')
+      .addOrderBy('user.firstName', 'ASC')
+      .getMany();
+
+    return assignments.map((assignment) => ({
+      organizationAssignmentId: assignment.id,
+      userId: assignment.userId,
+      firstName: assignment.user.firstName,
+      lastName: assignment.user.lastName,
+      email: assignment.user.email,
+      phoneNumber: assignment.user.phoneNumber ?? null,
+    }));
+  }
+
   async createInitialAssignment(
     recommendationId: string,
     dto: CreateRecommendationAssignmentDto,
     userId: string,
     organizationAssignmentId: string,
   ) {
-    return this.recommendationRepository.manager.transaction(
+    const savedAssignment = await this.recommendationRepository.manager.transaction(
       async (manager) => {
         const recommendationRepository =
           manager.getRepository(CaseRecommendation);
 
-        const assignmentRepository =
-          manager.getRepository(CaseRecommendationAssignment);
+        const assignmentRepository = manager.getRepository(
+          CaseRecommendationAssignment,
+        );
 
         // Lock the recommendation row to prevent concurrent initial assignments.
         const recommendation = await recommendationRepository.findOne({
@@ -106,6 +256,22 @@ export class RecommendationAssignmentsService {
           throw new NotFoundException('The recommendation case was not found.');
         }
 
+        const facilityId =
+          caseRecord.responsibleFacilityId ?? caseRecord.facilityId;
+
+        if (!facilityId) {
+          throw new ConflictException(
+            'The case has no responsible facility. A Facility MPDSR Chair cannot be identified.',
+          );
+        }
+
+        await this.casesService.assertFacilityChair(
+          manager,
+          userId,
+          organizationAssignmentId,
+          facilityId,
+        );
+
         if (
           caseRecord.status !== CaseStatus.REVIEW_COMPLETED &&
           caseRecord.status !== CaseStatus.RESPONSE_IN_PROGRESS
@@ -115,15 +281,26 @@ export class RecommendationAssignmentsService {
           );
         }
 
-        if (
-          ![
-            CaseRecommendationReviewStatus.CONFIRMED,
-            CaseRecommendationReviewStatus.EDITED,
-          ].includes(recommendation.reviewStatus) ||
-          !recommendation.approvedRecommendation?.trim()
-        ) {
+        if (!recommendation.isActive || !recommendation.recommendation?.trim()) {
           throw new BadRequestException(
-            'Only confirmed or edited recommendations with approved wording can be assigned.',
+            'Only active recommendations with valid wording can be assigned.',
+          );
+        }
+
+        // A recommendation can only be assigned while its linked gap is active.
+        const caseFactor = await manager
+          .getRepository(CaseContributingFactor)
+          .findOne({
+            where: {
+              id: recommendation.caseContributingFactorId,
+              caseId: recommendation.caseId,
+              isActive: true,
+            },
+          });
+
+        if (!caseFactor) {
+          throw new BadRequestException(
+            'A recommendation linked to a removed or missing contributing factor cannot be assigned.',
           );
         }
 
@@ -141,7 +318,12 @@ export class RecommendationAssignmentsService {
 
         const targetId = this.getTargetId(dto);
 
-        await this.validateTarget(manager, dto.targetLevel, targetId);
+        await this.validateTarget(
+          manager,
+          caseRecord,
+          dto.targetLevel,
+          targetId,
+        );
 
         const responsibleUser = await this.userRepository.findOne({
           where: {
@@ -165,11 +347,7 @@ export class RecommendationAssignmentsService {
 
         const assignmentDate = this.getNairobiDate();
 
-        this.validateDueDate(
-          dto.classification,
-          assignmentDate,
-          dto.dueDate,
-        );
+        this.validateDueDate(dto.classification, assignmentDate, dto.dueDate);
 
         const status =
           dto.targetLevel === RecommendationAssignmentLevel.COMMUNITY ||
@@ -231,6 +409,9 @@ export class RecommendationAssignmentsService {
         return savedAssignment;
       },
     );
+
+    await this.notifyAssignmentCreated(savedAssignment.id);
+    return savedAssignment;
   }
 
   async findAssignmentHistory(
@@ -246,7 +427,6 @@ export class RecommendationAssignmentsService {
       throw new NotFoundException('Recommendation was not found.');
     }
 
-    // Enforce the caller's existing case-level access before returning history.
     const caseRecord = await this.casesService.findOne(
       recommendation.caseId,
       userId,
@@ -269,6 +449,20 @@ export class RecommendationAssignmentsService {
         'assigner.lastName',
         'assigner.email',
       ])
+      .leftJoin('assignment.acceptedByUser', 'acceptedByUser')
+      .addSelect([
+        'acceptedByUser.id',
+        'acceptedByUser.firstName',
+        'acceptedByUser.lastName',
+        'acceptedByUser.email',
+      ])
+      .leftJoin('assignment.declinedByUser', 'declinedByUser')
+      .addSelect([
+        'declinedByUser.id',
+        'declinedByUser.firstName',
+        'declinedByUser.lastName',
+        'declinedByUser.email',
+      ])
       .leftJoin('assignment.county', 'county')
       .addSelect(['county.id', 'county.name', 'county.code'])
       .leftJoin('assignment.subCounty', 'subCounty')
@@ -276,7 +470,11 @@ export class RecommendationAssignmentsService {
       .leftJoin('assignment.facility', 'facility')
       .addSelect(['facility.id', 'facility.name', 'facility.mflCode'])
       .leftJoin('assignment.communityUnit', 'communityUnit')
-      .addSelect(['communityUnit.id', 'communityUnit.name', 'communityUnit.code'])
+      .addSelect([
+        'communityUnit.id',
+        'communityUnit.name',
+        'communityUnit.code',
+      ])
       .where('assignment.recommendationId = :recommendationId', {
         recommendationId,
       })
@@ -289,8 +487,8 @@ export class RecommendationAssignmentsService {
         caseId: recommendation.caseId,
         caseNumber: caseRecord.caseNumber,
         recommendation: recommendation.recommendation,
-        approvedRecommendation: recommendation.approvedRecommendation,
-        reviewStatus: recommendation.reviewStatus,
+        isActive: recommendation.isActive,
+        source: recommendation.source,
       },
       assignments,
     };
@@ -300,7 +498,7 @@ export class RecommendationAssignmentsService {
     assignmentId: string,
     dto: ReassignRecommendationAssignmentDto,
     userId: string,
-    organizationAssignmentId: string,
+    organizationAssignmentId: string | null,
   ) {
     const reason = dto.reason?.trim();
 
@@ -310,7 +508,7 @@ export class RecommendationAssignmentsService {
       );
     }
 
-    return this.assignmentRepository.manager.transaction(async (manager) => {
+    const replacementAssignment = await this.assignmentRepository.manager.transaction(async (manager) => {
       const assignmentRepository = manager.getRepository(
         CaseRecommendationAssignment,
       );
@@ -322,8 +520,22 @@ export class RecommendationAssignmentsService {
       });
 
       if (!previousAssignment) {
-        throw new NotFoundException(
-          'Recommendation assignment was not found.',
+        throw new NotFoundException('Recommendation assignment was not found.');
+      }
+
+      const pendingCompletion = await manager
+        .getRepository(RecommendationCompletionSubmission)
+        .findOne({
+          where: {
+            assignmentId: previousAssignment.id,
+            status: RecommendationCompletionStatus.PENDING,
+          },
+          select: { id: true },
+        });
+
+      if (pendingCompletion) {
+        throw new ConflictException(
+          'This assignment has a completion submission awaiting Chair verification. Verify or return the submission before reassignment.',
         );
       }
 
@@ -350,12 +562,28 @@ export class RecommendationAssignmentsService {
         throw new NotFoundException('Recommendation was not found.');
       }
 
-      // Verify the Chair's access to the case.
-      await this.casesService.findOne(
-        recommendation.caseId,
-        userId,
-        organizationAssignmentId,
-      );
+      if (!recommendation.isActive || !recommendation.recommendation?.trim()) {
+        throw new BadRequestException(
+          'This recommendation is inactive and cannot be reassigned.',
+        );
+      }
+
+      const caseFactor = await manager
+        .getRepository(CaseContributingFactor)
+        .findOne({
+          where: {
+            id: recommendation.caseContributingFactorId,
+            caseId: recommendation.caseId,
+            isActive: true,
+          },
+        });
+
+      if (!caseFactor) {
+        throw new BadRequestException(
+          'The contributing factor linked to this recommendation is inactive. The assignment cannot be reassigned.',
+        );
+      }
+
 
       // Lock the case while validating its workflow status.
       const caseRecord = await manager
@@ -368,6 +596,17 @@ export class RecommendationAssignmentsService {
       if (!caseRecord) {
         throw new NotFoundException('The recommendation case was not found.');
       }
+
+      const facilityId =
+        caseRecord.responsibleFacilityId ?? caseRecord.facilityId ?? null;
+
+      await this.recommendationEscalationsService.assertCanReassignAssignment(
+        manager,
+        assignmentId,
+        userId,
+        organizationAssignmentId ?? null,
+        facilityId,
+      );
 
       if (
         caseRecord.status !== CaseStatus.REVIEW_COMPLETED &&
@@ -394,16 +633,14 @@ export class RecommendationAssignmentsService {
 
       const targetId = this.getTargetId(dto);
 
-      await this.validateTarget(manager, dto.targetLevel, targetId);
+      await this.validateTarget(manager, caseRecord, dto.targetLevel, targetId);
 
-      const responsibleUser = await manager
-        .getRepository(User)
-        .findOne({
-          where: {
-            id: dto.responsibleUserId,
-            status: AccountStatus.ACTIVE,
-          },
-        });
+      const responsibleUser = await manager.getRepository(User).findOne({
+        where: {
+          id: dto.responsibleUserId,
+          status: AccountStatus.ACTIVE,
+        },
+      });
 
       if (!responsibleUser) {
         throw new BadRequestException(
@@ -417,6 +654,12 @@ export class RecommendationAssignmentsService {
         dto.targetLevel,
         targetId,
       );
+
+      const replacementStatus =
+        dto.targetLevel === RecommendationAssignmentLevel.FACILITY ||
+        dto.targetLevel === RecommendationAssignmentLevel.COMMUNITY
+          ? RecommendationAssignmentStatus.ACTIVE
+          : RecommendationAssignmentStatus.PENDING_ACCEPTANCE;
 
       const replacement = assignmentRepository.create({
         recommendationId: previousAssignment.recommendationId,
@@ -441,24 +684,33 @@ export class RecommendationAssignmentsService {
         responsibleUserId: responsibleUser.id,
         assignedBy: userId,
         dueDate: previousAssignment.dueDate,
-        instructions: dto.instructions?.trim() || null,
+        instructions:
+          dto.instructions === undefined
+            ? previousAssignment.instructions
+            : dto.instructions.trim() || null,
         reassignmentReason: reason,
         declineReason: null,
-        status: RecommendationAssignmentStatus.PENDING_ACCEPTANCE,
+        status: replacementStatus,
         previousAssignmentId: previousAssignment.id,
       });
 
-      // Keep declined history intact, including its original decline reason.
-      if (
-        previousAssignment.status !== RecommendationAssignmentStatus.DECLINED
-      ) {
-        previousAssignment.status =
-          RecommendationAssignmentStatus.SUPERSEDED;
-        await assignmentRepository.save(previousAssignment);
-      }
+      // Resolve every open escalation attached to the replaced assignment.
+      await this.recommendationEscalationsService.resolveAllOpenForAssignment(
+        manager,
+        previousAssignment.id,
+        userId,
+        'Assignment was reassigned.',
+      );
+
+      // Preserve declineReason and declinedAt as historical information.
+      previousAssignment.status = RecommendationAssignmentStatus.SUPERSEDED;
+      await assignmentRepository.save(previousAssignment);
 
       return assignmentRepository.save(replacement);
     });
+
+    await this.notifyAssignmentCreated(replacementAssignment.id);
+    return replacementAssignment;
   }
 
   async acceptAssignment(
@@ -506,7 +758,7 @@ export class RecommendationAssignmentsService {
       | RecommendationAssignmentStatus.DECLINED,
     declineReason: string | null = null,
   ) {
-    return this.assignmentRepository.manager.transaction(async (manager) => {
+    const savedAssignment = await this.assignmentRepository.manager.transaction(async (manager) => {
       const assignmentRepository = manager.getRepository(
         CaseRecommendationAssignment,
       );
@@ -517,9 +769,7 @@ export class RecommendationAssignmentsService {
       });
 
       if (!assignment) {
-        throw new NotFoundException(
-          'Recommendation assignment was not found.',
-        );
+        throw new NotFoundException('Recommendation assignment was not found.');
       }
 
       if (assignment.responsibleUserId !== userId) {
@@ -595,9 +845,42 @@ export class RecommendationAssignmentsService {
       }
 
       assignment.status = newStatus;
-      assignment.declineReason = declineReason;
+
+      assignment.acceptedBy =
+        newStatus === RecommendationAssignmentStatus.ACTIVE
+          ? userId
+          : null;
+
+      assignment.acceptedAt =
+        newStatus === RecommendationAssignmentStatus.ACTIVE
+          ? now
+          : null;
+
+      assignment.declinedBy =
+        newStatus === RecommendationAssignmentStatus.DECLINED
+          ? userId
+          : null;
+
+      assignment.declinedAt =
+        newStatus === RecommendationAssignmentStatus.DECLINED
+          ? now
+          : null;
+
+      assignment.declineReason =
+        newStatus === RecommendationAssignmentStatus.DECLINED
+          ? declineReason
+          : null;
 
       const savedAssignment = await assignmentRepository.save(assignment);
+
+      if (newStatus === RecommendationAssignmentStatus.ACTIVE) {
+        await this.recommendationEscalationsService.resolveUnacceptedForAssignment(
+          manager,
+          assignment.id,
+          userId,
+          'Assignment was accepted.',
+        );
+      }
 
       if (
         newStatus === RecommendationAssignmentStatus.ACTIVE &&
@@ -622,6 +905,14 @@ export class RecommendationAssignmentsService {
 
       return savedAssignment;
     });
+
+    if (newStatus === RecommendationAssignmentStatus.ACTIVE) {
+      await this.notifyAssignmentAccepted(savedAssignment.id);
+    } else if (newStatus === RecommendationAssignmentStatus.DECLINED) {
+      await this.notifyAssignmentDeclined(savedAssignment.id);
+    }
+
+    return savedAssignment;
   }
 
   private organizationAssignmentMatchesTarget(
@@ -695,50 +986,101 @@ export class RecommendationAssignmentsService {
 
   private async validateTarget(
     manager: EntityManager,
+    caseRecord: Case,
     targetLevel: RecommendationAssignmentLevel,
     targetId: string,
   ) {
-    let exists = false;
+    // Facility cases use facilityId; community cases use responsibleFacilityId.
+    const responsibleFacilityId =
+      caseRecord.responsibleFacilityId ?? caseRecord.facilityId;
+
+    if (!responsibleFacilityId) {
+      throw new BadRequestException(
+        'The case does not have a responsible facility for organisation-level assignment.',
+      );
+    }
+
+    const responsibleFacility = await manager.getRepository(Facility).findOne({
+      where: {
+        id: responsibleFacilityId,
+        isActive: true,
+      },
+      relations: {
+        subCounty: {
+          county: true,
+        },
+      },
+    });
+
+    if (
+      !responsibleFacility ||
+      !responsibleFacility.subCounty ||
+      !responsibleFacility.subCounty.county
+    ) {
+      throw new BadRequestException(
+        'The case responsible facility, subcounty, or county does not exist or is inactive.',
+      );
+    }
 
     switch (targetLevel) {
       case RecommendationAssignmentLevel.COUNTY:
-        exists = Boolean(
-          await manager.getRepository(County).findOne({
-            where: { id: targetId },
-          }),
-        );
+        if (targetId !== responsibleFacility.subCounty.countyId) {
+          throw new BadRequestException(
+            'The selected county must be the county containing the case responsible facility.',
+          );
+        }
         break;
 
       case RecommendationAssignmentLevel.SUB_COUNTY:
-        exists = Boolean(
-          await manager.getRepository(SubCounty).findOne({
-            where: { id: targetId },
-          }),
-        );
+        if (targetId !== responsibleFacility.subCountyId) {
+          throw new BadRequestException(
+            'The selected subcounty must contain the case responsible facility.',
+          );
+        }
         break;
 
-      case RecommendationAssignmentLevel.FACILITY: {
-        const facility = await manager.getRepository(Facility).findOne({
-          where: { id: targetId, isActive: true },
-        });
-        exists = Boolean(facility);
+      case RecommendationAssignmentLevel.FACILITY:
+        if (targetId !== responsibleFacility.id) {
+          throw new BadRequestException(
+            'The selected facility must be the case responsible facility.',
+          );
+        }
         break;
-      }
 
       case RecommendationAssignmentLevel.COMMUNITY: {
-        const communityUnit = await manager.getRepository(CommunityUnit).findOne({
-          where: { id: targetId, isActive: true },
-          relations: { facility: true },
-        });
-        exists = Boolean(communityUnit?.facility?.isActive);
+        if (
+          !caseRecord.communityUnitId ||
+          targetId !== caseRecord.communityUnitId
+        ) {
+          throw new BadRequestException(
+            'A community-level recommendation must be assigned to the community unit that reported the case.',
+          );
+        }
+
+        const communityUnit = await manager
+          .getRepository(CommunityUnit)
+          .findOne({
+            where: {
+              id: targetId,
+              isActive: true,
+            },
+            relations: {
+              facility: true,
+            },
+          });
+
+        if (
+          !communityUnit ||
+          !communityUnit.facility ||
+          !communityUnit.facility.isActive ||
+          communityUnit.facilityId !== responsibleFacility.id
+        ) {
+          throw new BadRequestException(
+            'The selected community unit must be active and belong to the case responsible facility.',
+          );
+        }
         break;
       }
-    }
-
-    if (!exists) {
-      throw new BadRequestException(
-        'The selected target organisation does not exist or is inactive.',
-      );
     }
   }
 
@@ -763,6 +1105,7 @@ export class RecommendationAssignmentsService {
     };
 
     const targetColumn = targetColumnMap[targetLevel];
+    const now = new Date();
 
     const matchingAssignment = await manager
       .getRepository(UserOrganizationAssignment)
@@ -773,7 +1116,7 @@ export class RecommendationAssignmentsService {
       })
       .andWhere(`assignment.${targetColumn} = :targetId`, { targetId })
       .andWhere('assignment.endDate IS NULL')
-      .andWhere('assignment.startDate <= :now', { now: new Date() })
+      .andWhere('assignment.startDate <= :now', { now })
       .getOne();
 
     if (!matchingAssignment) {
@@ -804,9 +1147,7 @@ export class RecommendationAssignmentsService {
     dueDate: string,
   ) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(dueDate)) {
-      throw new BadRequestException(
-        'Due date must use YYYY-MM-DD format.',
-      );
+      throw new BadRequestException('Due date must use YYYY-MM-DD format.');
     }
 
     const parsedDueDate = new Date(`${dueDate}T00:00:00.000Z`);
@@ -815,9 +1156,7 @@ export class RecommendationAssignmentsService {
       Number.isNaN(parsedDueDate.getTime()) ||
       parsedDueDate.toISOString().slice(0, 10) !== dueDate
     ) {
-      throw new BadRequestException(
-        'Due date is not a valid calendar date.',
-      );
+      throw new BadRequestException('Due date is not a valid calendar date.');
     }
 
     const maximumMonths = {
@@ -831,10 +1170,7 @@ export class RecommendationAssignmentsService {
       maximumMonths,
     );
 
-    const absoluteMaximumDueDate = this.addCalendarMonths(
-      assignmentDate,
-      6,
-    );
+    const absoluteMaximumDueDate = this.addCalendarMonths(assignmentDate, 6);
 
     if (dueDate > absoluteMaximumDueDate) {
       throw new BadRequestException(
@@ -862,9 +1198,7 @@ export class RecommendationAssignmentsService {
     const targetYear = year + Math.floor(monthIndex / 12);
     const targetMonth = (monthIndex % 12) + 1;
 
-    const lastDay = new Date(
-      Date.UTC(targetYear, targetMonth, 0),
-    ).getUTCDate();
+    const lastDay = new Date(Date.UTC(targetYear, targetMonth, 0)).getUTCDate();
 
     const targetDay = Math.min(day, lastDay);
 
@@ -874,4 +1208,135 @@ export class RecommendationAssignmentsService {
       String(targetDay).padStart(2, '0'),
     ].join('-');
   }
+
+  private loadAssignmentForNotification(assignmentId: string) {
+    return this.assignmentRepository.findOne({
+      where: { id: assignmentId },
+      relations: { recommendation: { case: true }, responsibleUser: true },
+    });
+  }
+
+  private async notifyAssignmentCreated(assignmentId: string): Promise<void> {
+    try {
+      const assignment = await this.loadAssignmentForNotification(assignmentId);
+      if (!assignment) return;
+
+      await this.notifications.notify({
+        recipientUserId: assignment.responsibleUserId,
+        event: NotificationEvent.ASSIGNMENT_CREATED,
+        title: 'New MPDSR recommendation assigned to you',
+        message: [
+          `Dear ${assignment.responsibleUser?.firstName ?? ''},`,
+          '',
+          'A recommendation from an MPDSR case has been assigned to you.',
+          '',
+          `Case number: ${assignment.recommendation.case.caseNumber}`,
+          `Recommendation: ${assignment.recommendation.recommendation}`,
+          `Implementation deadline: ${assignment.dueDate}`,
+          '',
+          ...(assignment.status === RecommendationAssignmentStatus.PENDING_ACCEPTANCE
+            ? [
+                'Please review this assignment and accept or decline it.',
+                'If you decline, you must provide a reason.',
+              ]
+            : [
+                'This assignment is active. Please proceed with implementation.',
+              ]),
+        ].join('\n'),
+        resourceType: NotificationResourceType.ASSIGNMENT,
+        resourceId: assignment.id,
+        actionPath: NotificationLinks.assignment(assignment.id),
+        dedupeKey: assignment.id,
+      });
+    } catch (error) {
+      this.logger.error(
+        `Could not notify creation of assignment ${assignmentId}`,
+        error instanceof Error ? error.stack : String(error),
+      );
+    }
+  }
+
+  private async notifyAssignmentAccepted(assignmentId: string): Promise<void> {
+    try {
+      const assignment = await this.loadAssignmentForNotification(assignmentId);
+      if (!assignment) return;
+
+      const assignee = assignment.responsibleUser
+        ? `${assignment.responsibleUser.firstName} ${assignment.responsibleUser.lastName}`
+        : 'The assigned responsible person';
+
+      await this.notifications.notify({
+        recipientUserId: assignment.assignedBy,
+        event: NotificationEvent.ASSIGNMENT_ACCEPTED,
+        title: 'MPDSR recommendation assignment accepted',
+        message: [
+          'A responsible person has accepted an MPDSR recommendation assignment.',
+          '',
+          `Case number: ${assignment.recommendation.case.caseNumber}`,
+          `Recommendation: ${assignment.recommendation.recommendation}`,
+          `Accepted by: ${assignee}`,
+          `Implementation deadline: ${assignment.dueDate}`,
+        ].join('\n'),
+        resourceType: NotificationResourceType.ASSIGNMENT,
+        resourceId: assignment.id,
+        actionPath: NotificationLinks.assignment(assignment.id),
+        dedupeKey: assignment.id,
+      });
+    } catch (error) {
+      this.logger.error(
+        `Could not notify acceptance of assignment ${assignmentId}`,
+        error instanceof Error ? error.stack : String(error),
+      );
+    }
+  }
+
+  private async notifyAssignmentDeclined(assignmentId: string): Promise<void> {
+    try {
+      const assignment = await this.loadAssignmentForNotification(assignmentId);
+      if (!assignment) return;
+
+      const caseRecord = assignment.recommendation.case;
+      const facilityId =
+        caseRecord.responsibleFacilityId ??
+        caseRecord.facilityId ??
+        assignment.facilityId;
+      if (!facilityId) return;
+
+      const chairs = await this.recipients.findFacilityRoleHolders(facilityId, [
+        'FACILITY_CHAIR',
+      ]);
+
+      const assignee = assignment.responsibleUser
+        ? `${assignment.responsibleUser.firstName} ${assignment.responsibleUser.lastName}`
+        : 'Unspecified assignee';
+
+      for (const chairUserId of this.recipients.uniqueUserIds(chairs)) {
+        await this.notifications.notify({
+          recipientUserId: chairUserId,
+          event: NotificationEvent.ASSIGNMENT_DECLINED,
+          title: 'MPDSR recommendation assignment declined',
+          message: [
+            'A responsible person has declined an MPDSR recommendation assignment.',
+            '',
+            `Case number: ${caseRecord.caseNumber}`,
+            `Recommendation: ${assignment.recommendation.recommendation}`,
+            `Previously assigned to: ${assignee}`,
+            `Reason: ${assignment.declineReason ?? 'Not provided'}`,
+            '',
+            'Please review the reason and arrange reassignment.',
+          ].join('\n'),
+          resourceType: NotificationResourceType.ASSIGNMENT,
+          resourceId: assignment.id,
+          actionPath: NotificationLinks.assignment(assignment.id),
+          dedupeKey: assignment.id,
+        });
+      }
+    } catch (error) {
+      this.logger.error(
+        `Could not notify decline of assignment ${assignmentId}`,
+        error instanceof Error ? error.stack : String(error),
+      );
+    }
+  }
+
 }
