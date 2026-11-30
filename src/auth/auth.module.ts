@@ -15,13 +15,15 @@ import { AuthService } from './auth.service.js';
 import { PasswordService } from './password.service.js';
 import { JwtStrategy } from './strategies/jwt.strategy.js';
 import { SessionsModule } from './sessions/sessions.module.js';
+import { MyAccessService } from './access/my-access.service.js';
+import { UserRoleAssignment } from '../shared/rbac/user-role-assignments/entities/user-role-assignment.entity.js';
 
 @Module({
   imports: [
     UsersModule,
     InvitationsModule,
     EmailModule,
-    TypeOrmModule.forFeature([PasswordReset]),
+    TypeOrmModule.forFeature([PasswordReset, UserRoleAssignment]),
     PassportModule,
     SessionsModule,
     JwtModule.registerAsync({
@@ -34,7 +36,13 @@ import { SessionsModule } from './sessions/sessions.module.js';
     }),
   ],
   controllers: [AuthController],
-  providers: [AuthService, PasswordService, PasswordResetsService, JwtStrategy],
+  providers: [
+    AuthService,
+    PasswordService,
+    PasswordResetsService,
+    JwtStrategy,
+    MyAccessService,
+  ],
   exports: [AuthService],
 })
 export class AuthModule {}
