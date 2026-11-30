@@ -1,4 +1,4 @@
-import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiHeader, ApiOperation, ApiTags } from '@nestjs/swagger';
 
 import {
   Body,
@@ -17,15 +17,20 @@ import { RequirePermissions } from '../../shared/rbac/authorization/decorators/p
 import { PermissionsGuard } from '../../shared/rbac/authorization/guards/permissions.guard.js';
 import { SystemModule } from '../../shared/rbac/enum/system-module.enum.js';
 
-import { CompleteCaseReviewSectionDto } from './dto/complete-case-review-section.dto.js';
 import { ReviewCaseCauseDto } from './dto/review-case-cause.dto.js';
-import { ReviewCaseContributingFactorDto } from './dto/review-case-contributing-factor.dto.js';
+import { ReviewCaseContributingFactorsDto } from './dto/review-case-contributing-factors.dto.js';
 import { ReviewCaseRecommendationDto } from './dto/review-case-recommendation.dto.js';
 import { ReviewsService } from './reviews.service.js';
 
 @Controller('reviews')
 @ApiTags('MPDSR - Case Reviews')
 @ApiBearerAuth()
+@ApiHeader({
+  name: 'x-organization-assignment-id',
+  required: true,
+  description:
+    'UUID of the active organization assignment used to scope this MPDSR action.',
+})
 @UseGuards(PermissionsGuard)
 export class ReviewsController {
   constructor(private readonly reviewsService: ReviewsService) {}
@@ -52,16 +57,16 @@ export class ReviewsController {
     return this.reviewsService.findOne(caseId, user.id, assignmentId);
   }
 
-  @ApiOperation({ summary: 'Review a case contributing factor' })
-  @Post('cases/:caseId/review-contributing-factor')
+  @ApiOperation({ summary: 'Review case contributing factors in a batch' })
+  @Post('cases/:caseId/review-contributing-factors')
   @RequirePermissions(SystemModule.MPDSR, 'mpdsr.case_reviews.update')
-  reviewContributingFactor(
+  reviewContributingFactors(
     @Param('caseId', new ParseUUIDPipe()) caseId: string,
-    @Body() dto: ReviewCaseContributingFactorDto,
+    @Body() dto: ReviewCaseContributingFactorsDto,
     @CurrentUser() user: AuthenticatedUser,
     @Headers('x-organization-assignment-id') assignmentId: string,
   ) {
-    return this.reviewsService.reviewContributingFactor(
+    return this.reviewsService.reviewContributingFactors(
       caseId,
       dto,
       user.id,
@@ -103,23 +108,6 @@ export class ReviewsController {
     );
   }
 
-  // The Chair explicitly completes each section after reviewing its contents.
-  @ApiOperation({ summary: 'Complete a case review section' })
-  @Post('cases/:caseId/complete-section')
-  @RequirePermissions(SystemModule.MPDSR, 'mpdsr.case_reviews.update')
-  completeSection(
-    @Param('caseId', new ParseUUIDPipe()) caseId: string,
-    @Body() dto: CompleteCaseReviewSectionDto,
-    @CurrentUser() user: AuthenticatedUser,
-    @Headers('x-organization-assignment-id') assignmentId: string,
-  ) {
-    return this.reviewsService.completeSection(
-      caseId,
-      dto.section,
-      user.id,
-      assignmentId,
-    );
-  }
 
   @ApiOperation({ summary: 'Finalize a case review' })
   @Post('cases/:caseId/finalize')

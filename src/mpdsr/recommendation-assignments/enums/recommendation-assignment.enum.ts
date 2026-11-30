@@ -17,4 +17,5 @@ export enum RecommendationAssignmentStatus {
   DECLINED = 'DECLINED',
   SUPERSEDED = 'SUPERSEDED',
   CANCELLED = 'CANCELLED',
+  COMPLETED = 'COMPLETED',
 }

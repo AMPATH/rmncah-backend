@@ -1,9 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
 
-import {
-  CaseContributingFactorReviewStatus,
-  CaseContributingFactorSource,
-} from '../../enums/case-contributing-factor.enum.js';
+import { CaseContributingFactorSource } from '../../enums/case-contributing-factor.enum.js';
 import { DelayLevel } from '../../../contributing-factors/enums/delay-level.enum.js';
 
 export class ContributingFactorResponseDto {
@@ -49,10 +46,10 @@ export class CaseContributingFactorResponseDto {
   source: CaseContributingFactorSource;
 
   @ApiProperty({
-    enum: CaseContributingFactorReviewStatus,
-    example: CaseContributingFactorReviewStatus.PENDING,
+    description: 'Whether this contributing factor remains part of the case findings.',
+    example: true,
   })
-  reviewStatus: CaseContributingFactorReviewStatus;
+  isActive: boolean;
 
   @ApiProperty({ type: () => ContributingFactorResponseDto })
   contributingFactor: ContributingFactorResponseDto;

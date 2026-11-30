@@ -37,7 +37,7 @@ const ROLE_RULES: Record<string, RoleRule> = {
     organizationLevel: null,
   },
 
-  CHP: {
+  CHA: {
     module: SystemModule.MPDSR,
     organizationLevel: OrganizationLevel.COMMUNITY,
   },
@@ -59,7 +59,7 @@ const ROLE_RULES: Record<string, RoleRule> = {
 
   PCN_COORDINATOR: {
     module: SystemModule.MPDSR,
-    organizationLevel: OrganizationLevel.FACILITY,
+    organizationLevel: null,
   },
 
   SUBCOUNTY_COORDINATOR: {

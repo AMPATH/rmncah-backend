@@ -1,10 +1,20 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 
+import { AccountStatus } from '../../users/enum/users.enum.js';
+
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 
 import { Permission } from '../permissions/entities/permission.entity.js';
 import { SystemModule } from '../enum/system-module.enum.js';
+
+const SCOPE_INDEPENDENT_MPDSR_ROLE = 'PCN_COORDINATOR';
+
+const SCOPE_INDEPENDENT_MPDSR_PERMISSIONS = [
+  'mpdsr.recommendation_escalations.read',
+  'mpdsr.recommendation_escalations.claim',
+  'mpdsr.recommendations.reassign',
+];
 
 @Injectable()
 export class AuthorizationService {
@@ -31,7 +41,14 @@ export class AuthorizationService {
       );
     }
 
-    if (module !== SystemModule.PLATFORM && !organizationAssignmentId) {
+    const scopeIndependentMpdsr =
+      module === SystemModule.MPDSR && !organizationAssignmentId;
+
+    if (
+      module !== SystemModule.PLATFORM &&
+      !organizationAssignmentId &&
+      !scopeIndependentMpdsr
+    ) {
       throw new BadRequestException(
         'An organizational assignment is required for module permissions.',
       );
@@ -57,6 +74,20 @@ export class AuthorizationService {
 
     if (module === SystemModule.PLATFORM) {
       query.andWhere('assignment.organizationAssignmentId IS NULL');
+    } else if (scopeIndependentMpdsr) {
+      query
+        .innerJoin('assignment.user', 'assignedUser')
+        .andWhere('assignment.organizationAssignmentId IS NULL')
+        .andWhere('role.code = :scopeIndependentRole', {
+          scopeIndependentRole: SCOPE_INDEPENDENT_MPDSR_ROLE,
+        })
+        .andWhere('permission.code IN (:...scopeIndependentPermissions)', {
+          scopeIndependentPermissions: SCOPE_INDEPENDENT_MPDSR_PERMISSIONS,
+        })
+        .andWhere('assignedUser.status = :activeUserStatus', {
+          activeUserStatus: AccountStatus.ACTIVE,
+        })
+        .andWhere('assignedUser.deletedAt IS NULL');
     } else {
       query
         .andWhere(

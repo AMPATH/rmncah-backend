@@ -7,10 +7,9 @@ import {
 } from 'class-validator';
 
 export enum CaseRecommendationReviewAction {
-  CONFIRM = 'CONFIRM',
+  ADD = 'ADD',
   EDIT = 'EDIT',
   REMOVE = 'REMOVE',
-  ADD = 'ADD',
 }
 
 export class ReviewCaseRecommendationDto {

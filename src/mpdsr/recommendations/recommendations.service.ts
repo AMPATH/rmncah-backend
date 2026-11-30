@@ -23,52 +23,51 @@ export class RecommendationsService {
     private readonly caseContributingFactorRepository: Repository<CaseContributingFactor>,
   ) {}
 
+  /**
+   * Creates a recommendation submitted by the original case reporter.
+   *
+   * Reporter recommendations can only be added while the case is DRAFT.
+   * Chair recommendations are handled through ReviewsService.
+   */
   async create(
     caseId: string,
     dto: CreateCaseRecommendationDto,
     userId: string,
     assignmentId: string,
   ) {
-    // Enforce the user's active organization-assignment scope.
-    // Enforce the user's active organization-assignment scope.
     const caseRecord = await this.casesService.findOne(
       caseId,
       userId,
       assignmentId,
     );
 
-    // Only the original reporter may submit recommendations.
-    // Only the original reporter may submit recommendations.
     if (caseRecord.reportedBy !== userId) {
       throw new ForbiddenException(
-        'Only the original case reporter can submit recommendations.',
+        'Only the original case reporter can submit reporter recommendations.',
       );
     }
 
-    if (caseRecord.status !== CaseStatus.NOTIFIED) {
+    if (caseRecord.status !== CaseStatus.DRAFT) {
       throw new BadRequestException(
-        'Recommendations can only be submitted before committee review begins.',
+        'Reporter recommendations can only be added while the case is a draft.',
       );
     }
 
-    // A recommendation must address a gap selected by the reporter.
-    // A recommendation must address a gap selected by the reporter.
     const caseFactor = await this.caseContributingFactorRepository.findOne({
       where: {
         id: dto.caseContributingFactorId,
         caseId,
         reporterSelected: true,
+        isActive: true,
       },
     });
 
     if (!caseFactor) {
       throw new BadRequestException(
-        'The selected contributing factor is not a reporter-selected gap for this case.',
+        'The selected contributing factor is not an active reporter-selected gap for this case.',
       );
     }
 
-    // Preserve the reporter's original recommendation for committee review.
-    // Preserve the reporter's original recommendation for committee review.
     const recommendation = this.recommendationRepository.create({
       caseId,
       caseContributingFactorId: caseFactor.id,
@@ -78,11 +77,12 @@ export class RecommendationsService {
     return this.recommendationRepository.save(recommendation);
   }
 
-  async findAll(
-    caseId: string,
-    userId: string,
-    assignmentId: string,
-  ) {
+  /**
+   * Retrieves recommendations for an accessible case.
+   *
+   * Available to both reporter and Chair during the workflow.
+   */
+  async findAll(caseId: string, userId: string, assignmentId: string) {
     await this.casesService.findOne(caseId, userId, assignmentId);
 
     return this.recommendationRepository.find({

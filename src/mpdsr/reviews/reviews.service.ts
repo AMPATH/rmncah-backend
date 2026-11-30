@@ -4,7 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { DataSource } from 'typeorm';
+import { DataSource, EntityManager } from 'typeorm';
 
 import { CasesService } from '../cases/cases.service.js';
 import { Case } from '../cases/entities/case.entity.js';
@@ -15,15 +15,8 @@ import { MaternalCaseDetail } from '../cases/entities/maternal-case-detail.entit
 import { PerinatalCaseDetail } from '../cases/entities/perinatal-case-detail.entity.js';
 import { CaseStatus, CaseType } from '../cases/enums/case.enum.js';
 import { CaseRecommendation } from '../recommendations/entities/case-recommendation.entity.js';
-import {
-  CaseRecommendationReviewStatus,
-  CaseRecommendationSource,
-} from '../recommendations/enums/case-recommendation.enum.js';
-import {
-  CaseContributingFactorReviewAction,
-  CaseContributingFactorReviewStatus,
-  CaseContributingFactorSource,
-} from '../cases/enums/case-contributing-factor.enum.js';
+import { CaseRecommendationSource } from '../recommendations/enums/case-recommendation.enum.js';
+import { CaseContributingFactorSource } from '../cases/enums/case-contributing-factor.enum.js';
 import { CaseReview } from './entities/case-review.entity.js';
 import { CaseReviewChange } from './entities/case-review-change.entity.js';
 import {
@@ -31,7 +24,7 @@ import {
   CaseReviewChangeItemType,
 } from './enums/case-review-change.enum.js';
 import { ReviewCaseCauseDto } from './dto/review-case-cause.dto.js';
-import { ReviewCaseContributingFactorDto } from './dto/review-case-contributing-factor.dto.js';
+import { ReviewCaseContributingFactorsDto } from './dto/review-case-contributing-factors.dto.js';
 import {
   CaseRecommendationReviewAction,
   ReviewCaseRecommendationDto,
@@ -60,6 +53,13 @@ export class ReviewsService {
         throw new NotFoundException(`Case with ID ${caseId} was not found.`);
       }
 
+      await this.assertReviewingFacilityChair(
+        manager,
+        caseRecord,
+        userId,
+        assignmentId,
+      );
+
       if (caseRecord.status !== CaseStatus.NOTIFIED) {
         throw new ConflictException(
           `A review cannot be started while the case is ${caseRecord.status}.`,
@@ -77,10 +77,51 @@ export class ReviewsService {
         );
       }
 
+      // Every active contributing factor selected by the reporter
+      // must have at least one active recommendation before review starts.
+      const factorWithoutRecommendation = await manager
+        .getRepository(CaseContributingFactor)
+        .createQueryBuilder('factor')
+        .leftJoin(
+          CaseRecommendation,
+          'recommendation',
+          'recommendation.caseContributingFactorId = factor.id AND recommendation.isActive = :recommendationActive',
+          { recommendationActive: true },
+        )
+        .where('factor.caseId = :caseId', { caseId })
+        .andWhere('factor.reporterSelected = :reporterSelected', {
+          reporterSelected: true,
+        })
+        .andWhere('factor.isActive = :factorActive', {
+          factorActive: true,
+        })
+        .andWhere('recommendation.id IS NULL')
+        .getOne();
+
+      if (factorWithoutRecommendation) {
+        throw new ConflictException(
+          'Every contributing factor selected by the reporter must have at least one active recommendation before the review can start.',
+        );
+      }
+
+      const reviewDateParts = new Intl.DateTimeFormat('en', {
+        timeZone: 'Africa/Nairobi',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }).formatToParts(new Date());
+
+      const reviewDateValues = Object.fromEntries(
+        reviewDateParts.map(({ type, value }) => [type, value]),
+      );
+
+      const reviewDate =
+        `${reviewDateValues['year']}-${reviewDateValues['month']}-${reviewDateValues['day']}`;
+
       const review = reviewRepository.create({
         caseId,
         reviewedBy: userId,
-        reviewDate: new Date().toISOString().slice(0, 10),
+        reviewDate,
       });
 
       const savedReview = await reviewRepository.save(review);
@@ -162,29 +203,35 @@ export class ReviewsService {
     };
   }
 
-  async reviewContributingFactor(
+
+  async reviewContributingFactors(
     caseId: string,
-    dto: ReviewCaseContributingFactorDto,
+    dto: ReviewCaseContributingFactorsDto,
     userId: string,
     assignmentId: string,
   ) {
     await this.casesService.findOne(caseId, userId, assignmentId);
 
     return this.dataSource.transaction(async (manager) => {
-      const caseRecord = await manager
-        .getRepository(Case)
-        .createQueryBuilder('case')
-        .setLock('pessimistic_write')
-        .where('case.id = :caseId', { caseId })
-        .getOne();
+      const caseRecord = await manager.getRepository(Case).findOne({
+        where: { id: caseId },
+        lock: { mode: 'pessimistic_write' },
+      });
 
       if (!caseRecord) {
-        throw new NotFoundException(`Case with ID ${caseId} was not found.`);
+        throw new NotFoundException('Case not found.');
       }
+
+      await this.assertReviewingFacilityChair(
+        manager,
+        caseRecord,
+        userId,
+        assignmentId,
+      );
 
       if (caseRecord.status !== CaseStatus.UNDER_REVIEW) {
         throw new ConflictException(
-          'Contributing factors can only be reviewed while the case is under review.',
+          'Contributing factors can only be updated while the case is under review.',
         );
       }
 
@@ -193,177 +240,237 @@ export class ReviewsService {
       });
 
       if (!review) {
-        throw new NotFoundException(
-          `No review has been started for case ${caseId}.`,
+        throw new ConflictException(
+          'A case review must be started before reviewing contributing factors.',
         );
       }
 
-      const isAdd = dto.action === CaseContributingFactorReviewAction.ADD;
+      const selectedIds = dto.contributingFactorIds;
 
       if (
-        (isAdd &&
-          (!dto.contributingFactorId || dto.caseContributingFactorId)) ||
-        (!isAdd && (!dto.caseContributingFactorId || dto.contributingFactorId))
+        !Array.isArray(selectedIds) ||
+        selectedIds.length === 0 ||
+        new Set(selectedIds).size !== selectedIds.length
       ) {
         throw new BadRequestException(
-          isAdd
-            ? 'ADD requires contributingFactorId only.'
-            : 'CONFIRM and REMOVE require caseContributingFactorId only.',
+          'Select at least one unique contributing factor.',
         );
       }
 
-      const factorRepository = manager.getRepository(CaseContributingFactor);
-      let caseFactor: CaseContributingFactor;
-      let action: CaseReviewChangeAction;
-      let previousValue: Record<string, unknown> | null;
-
-      if (isAdd) {
-        const catalogueFactor = await manager
-          .getRepository(ContributingFactor)
-          .findOne({
-            where: { id: dto.contributingFactorId!, isActive: true },
-          });
-
-        if (!catalogueFactor) {
-          throw new NotFoundException(
-            'The selected contributing factor was not found or is inactive.',
-          );
-        }
-
-        const existing = await factorRepository.findOne({
-          where: {
-            caseId,
-            contributingFactorId: catalogueFactor.id,
-          },
-          relations: { contributingFactor: true },
+      const catalogueFactors = await manager
+        .getRepository(ContributingFactor)
+        .find({
+          where: selectedIds.map((id) => ({ id, isActive: true })),
         });
 
-        if (existing) {
-          if (
-            existing.reviewStatus !== CaseContributingFactorReviewStatus.REMOVED
-          ) {
-            throw new ConflictException(
-              'This contributing factor is already included in the case.',
-            );
-          }
+      if (catalogueFactors.length !== selectedIds.length) {
+        throw new BadRequestException(
+          'One or more selected contributing factors are invalid or inactive.',
+        );
+      }
 
-          caseFactor = existing;
-          previousValue = {
+      const caseFactorRepository =
+        manager.getRepository(CaseContributingFactor);
+      const changeRepository = manager.getRepository(CaseReviewChange);
+      const recommendationRepository =
+        manager.getRepository(CaseRecommendation);
+
+      const existingFactors = await caseFactorRepository.find({
+        where: { caseId },
+        relations: { contributingFactor: true },
+      });
+
+      const existingByCatalogueId = new Map(
+        existingFactors.map((factor) => [
+          factor.contributingFactorId,
+          factor,
+        ]),
+      );
+
+      const selectedIdSet = new Set(selectedIds);
+
+      const omittedChairFactors = existingFactors.filter(
+        (factor) =>
+          factor.isActive &&
+          factor.source === CaseContributingFactorSource.CHAIR &&
+          !selectedIdSet.has(factor.contributingFactorId),
+      );
+
+      if (omittedChairFactors.length > 0) {
+        throw new ConflictException(
+          'Contributing factors added by the Chair cannot be removed.',
+        );
+      }
+
+      for (const factor of existingFactors) {
+        if (
+          !factor.isActive ||
+          factor.source !== CaseContributingFactorSource.REPORTER ||
+          !factor.reporterSelected ||
+          selectedIdSet.has(factor.contributingFactorId)
+        ) {
+          continue;
+        }
+
+        const previousValue = {
+          id: factor.id,
+          contributingFactorId: factor.contributingFactorId,
+          source: factor.source,
+          reporterSelected: factor.reporterSelected,
+          isActive: factor.isActive,
+        };
+
+        factor.isActive = false;
+        await caseFactorRepository.save(factor);
+
+        await changeRepository.save(
+          changeRepository.create({
+            caseReviewId: review.id,
+            itemType: CaseReviewChangeItemType.CONTRIBUTING_FACTOR,
+            itemId: factor.id,
+            action: CaseReviewChangeAction.REMOVED,
+            previousValue,
+            newValue: { ...previousValue, isActive: false },
+            changedBy: userId,
+            remarks: dto.remarks ?? null,
+          }),
+        );
+
+        const linkedRecommendations =
+          await recommendationRepository.find({
+            where: {
+              caseContributingFactorId: factor.id,
+              isActive: true,
+            },
+          });
+
+        for (const recommendation of linkedRecommendations) {
+          const previousRecommendationValue = {
+            id: recommendation.id,
+            caseContributingFactorId:
+              recommendation.caseContributingFactorId,
+            source: recommendation.source,
+            isActive: recommendation.isActive,
+          };
+
+          recommendation.isActive = false;
+          await recommendationRepository.save(recommendation);
+
+          await changeRepository.save(
+            changeRepository.create({
+              caseReviewId: review.id,
+              itemType: CaseReviewChangeItemType.RECOMMENDATION,
+              itemId: recommendation.id,
+              action: CaseReviewChangeAction.REMOVED,
+              previousValue: previousRecommendationValue,
+              newValue: {
+                ...previousRecommendationValue,
+                isActive: false,
+              },
+              changedBy: userId,
+              remarks:
+                dto.remarks ??
+                'Deactivated because the linked contributing factor was removed.',
+            }),
+          );
+        }
+      }
+
+      for (const contributingFactorId of selectedIds) {
+        const existing = existingByCatalogueId.get(contributingFactorId);
+
+        if (existing?.isActive) {
+          continue;
+        }
+
+        if (existing) {
+          const previousValue = {
             id: existing.id,
             contributingFactorId: existing.contributingFactorId,
             source: existing.source,
             reporterSelected: existing.reporterSelected,
-            reviewStatus: existing.reviewStatus,
+            isActive: existing.isActive,
           };
 
-          // Preserve original provenance when reactivating the existing row.
-          caseFactor.reviewStatus =
-            CaseContributingFactorReviewStatus.CONFIRMED;
-        } else {
-          caseFactor = factorRepository.create({
-            caseId,
-            contributingFactorId: catalogueFactor.id,
-            reporterSelected: false,
-            source: CaseContributingFactorSource.CHAIR,
-            reviewStatus: CaseContributingFactorReviewStatus.CONFIRMED,
-            contributingFactor: catalogueFactor,
-          });
-          previousValue = null;
+          existing.source = CaseContributingFactorSource.CHAIR;
+          existing.reporterSelected = false;
+          existing.isActive = true;
+          existing.contributingFactor =
+            catalogueFactors.find(
+              (factor) => factor.id === contributingFactorId,
+            )!;
+
+          await caseFactorRepository.save(existing);
+
+          await changeRepository.save(
+            changeRepository.create({
+              caseReviewId: review.id,
+              itemType: CaseReviewChangeItemType.CONTRIBUTING_FACTOR,
+              itemId: existing.id,
+              action: CaseReviewChangeAction.ADDED,
+              previousValue,
+              newValue: {
+                id: existing.id,
+                contributingFactorId,
+                factorCode: existing.contributingFactor.code,
+                factorName: existing.contributingFactor.name,
+                delayLevel: existing.contributingFactor.delayLevel,
+                source: existing.source,
+                reporterSelected: existing.reporterSelected,
+                isActive: existing.isActive,
+              },
+              changedBy: userId,
+              remarks: dto.remarks ?? null,
+            }),
+          );
+
+          continue;
         }
 
-        caseFactor = await factorRepository.save(caseFactor);
-        caseFactor.contributingFactor = catalogueFactor;
-        action = CaseReviewChangeAction.ADDED;
-      } else {
-        const existing = await factorRepository.findOne({
-          where: {
-            id: dto.caseContributingFactorId!,
-            caseId,
-          },
-          relations: { contributingFactor: true },
+        const catalogueFactor = catalogueFactors.find(
+          (factor) => factor.id === contributingFactorId,
+        )!;
+
+        const newCaseFactor = caseFactorRepository.create({
+          caseId,
+          contributingFactorId,
+          reporterSelected: false,
+          source: CaseContributingFactorSource.CHAIR,
+          isActive: true,
+          contributingFactor: catalogueFactor,
         });
 
-        if (!existing) {
-          throw new NotFoundException(
-            'The contributing factor record was not found for this case.',
-          );
-        }
+        const savedCaseFactor =
+          await caseFactorRepository.save(newCaseFactor);
 
-        if (
-          existing.reviewStatus === CaseContributingFactorReviewStatus.REMOVED
-        ) {
-          throw new ConflictException(
-            'This contributing factor has already been removed. Use ADD to re-add it.',
-          );
-        }
-
-        previousValue = {
-          id: existing.id,
-          contributingFactorId: existing.contributingFactorId,
-          source: existing.source,
-          reporterSelected: existing.reporterSelected,
-          reviewStatus: existing.reviewStatus,
-        };
-
-        caseFactor = existing;
-
-        if (dto.action === CaseContributingFactorReviewAction.CONFIRM) {
-          if (
-            existing.reviewStatus ===
-            CaseContributingFactorReviewStatus.CONFIRMED
-          ) {
-            throw new ConflictException(
-              'This contributing factor has already been confirmed.',
-            );
-          }
-
-          caseFactor.reviewStatus =
-            CaseContributingFactorReviewStatus.CONFIRMED;
-          action = CaseReviewChangeAction.CONFIRMED;
-        } else if (dto.action === CaseContributingFactorReviewAction.REMOVE) {
-          caseFactor.reviewStatus = CaseContributingFactorReviewStatus.REMOVED;
-          action = CaseReviewChangeAction.REMOVED;
-        } else {
-          throw new BadRequestException(
-            'Unsupported contributing factor action.',
-          );
-        }
-
-        caseFactor = await factorRepository.save(caseFactor);
+        await changeRepository.save(
+          changeRepository.create({
+            caseReviewId: review.id,
+            itemType: CaseReviewChangeItemType.CONTRIBUTING_FACTOR,
+            itemId: savedCaseFactor.id,
+            action: CaseReviewChangeAction.ADDED,
+            previousValue: null,
+            newValue: {
+              id: savedCaseFactor.id,
+              contributingFactorId,
+              factorCode: catalogueFactor.code,
+              factorName: catalogueFactor.name,
+              delayLevel: catalogueFactor.delayLevel,
+              source: savedCaseFactor.source,
+              reporterSelected: savedCaseFactor.reporterSelected,
+              isActive: savedCaseFactor.isActive,
+            },
+            changedBy: userId,
+            remarks: dto.remarks ?? null,
+          }),
+        );
       }
 
-      const newValue = {
-        id: caseFactor.id,
-        contributingFactorId: caseFactor.contributingFactorId,
-        factorCode: caseFactor.contributingFactor.code,
-        factorName: caseFactor.contributingFactor.name,
-        delayLevel: caseFactor.contributingFactor.delayLevel,
-        source: caseFactor.source,
-        reporterSelected: caseFactor.reporterSelected,
-        reviewStatus: caseFactor.reviewStatus,
-      };
-
-      // Any factor change requires the Chair to complete this section again.
-      review.contributingFactorsReviewed = false;
-      await manager.getRepository(CaseReview).save(review);
-
-      await manager.getRepository(CaseReviewChange).save(
-        manager.getRepository(CaseReviewChange).create({
-          caseReviewId: review.id,
-          itemType: CaseReviewChangeItemType.CONTRIBUTING_FACTOR,
-          itemId: caseFactor.id,
-          action,
-          previousValue,
-          newValue,
-          changedBy: userId,
-          remarks: dto.remarks ?? null,
-        }),
-      );
-
-      return {
-        contributingFactor: caseFactor,
-        action,
-      };
+      return caseFactorRepository.find({
+        where: { caseId, isActive: true },
+        relations: { contributingFactor: true },
+        order: { createdAt: 'ASC' },
+      });
     });
   }
 
@@ -386,6 +493,13 @@ export class ReviewsService {
       if (!caseRecord) {
         throw new NotFoundException(`Case with ID ${caseId} was not found.`);
       }
+
+      await this.assertReviewingFacilityChair(
+        manager,
+        caseRecord,
+        userId,
+        assignmentId,
+      );
 
       if (caseRecord.status !== CaseStatus.UNDER_REVIEW) {
         throw new ConflictException(
@@ -427,41 +541,30 @@ export class ReviewsService {
             where: {
               id: dto.caseContributingFactorId,
               caseId,
+              isActive: true,
             },
           });
 
         if (!caseFactor) {
           throw new NotFoundException(
-            'The contributing factor was not found for this case.',
+            'An active contributing factor was not found for this case.',
           );
         }
-
-        if (
-          caseFactor.reviewStatus === CaseContributingFactorReviewStatus.REMOVED
-        ) {
-          throw new BadRequestException(
-            'A recommendation cannot be added to a removed contributing factor.',
-          );
-        }
-
-        const wording = dto.recommendation.trim();
 
         recommendation = recommendationRepository.create({
           caseId,
           caseContributingFactorId: caseFactor.id,
-          recommendation: wording,
-          approvedRecommendation: wording,
+          recommendation: dto.recommendation.trim(),
           source: CaseRecommendationSource.CHAIR,
-          reviewStatus: CaseRecommendationReviewStatus.CONFIRMED,
+          isActive: true,
         });
 
         recommendation = await recommendationRepository.save(recommendation);
-
         action = CaseReviewChangeAction.ADDED;
       } else {
         if (!dto.caseRecommendationId || dto.caseContributingFactorId) {
           throw new BadRequestException(
-            'CONFIRM, EDIT and REMOVE require caseRecommendationId only.',
+            'EDIT and REMOVE require caseRecommendationId only.',
           );
         }
 
@@ -496,7 +599,7 @@ export class ReviewsService {
           );
         }
 
-        if (existing.reviewStatus === CaseRecommendationReviewStatus.REMOVED) {
+        if (!existing.isActive) {
           throw new ConflictException(
             'This recommendation has already been removed.',
           );
@@ -506,32 +609,33 @@ export class ReviewsService {
           id: existing.id,
           caseContributingFactorId: existing.caseContributingFactorId,
           recommendation: existing.recommendation,
-          approvedRecommendation: existing.approvedRecommendation,
           source: existing.source,
-          reviewStatus: existing.reviewStatus,
+          isActive: existing.isActive,
         };
 
         recommendation = existing;
 
-        if (dto.action === CaseRecommendationReviewAction.CONFIRM) {
-          if (
-            existing.reviewStatus !== CaseRecommendationReviewStatus.PENDING
-          ) {
+        if (dto.action === CaseRecommendationReviewAction.EDIT) {
+          const caseFactor = await manager
+            .getRepository(CaseContributingFactor)
+            .findOne({
+              where: {
+                id: existing.caseContributingFactorId,
+                caseId,
+                isActive: true,
+              },
+            });
+
+          if (!caseFactor) {
             throw new ConflictException(
-              'Only a pending recommendation can be confirmed.',
+              'A recommendation can only be edited while its contributing factor is active.',
             );
           }
 
-          recommendation.approvedRecommendation = recommendation.recommendation;
-          recommendation.reviewStatus =
-            CaseRecommendationReviewStatus.CONFIRMED;
-          action = CaseReviewChangeAction.CONFIRMED;
-        } else if (dto.action === CaseRecommendationReviewAction.EDIT) {
-          recommendation.approvedRecommendation = dto.recommendation!.trim();
-          recommendation.reviewStatus = CaseRecommendationReviewStatus.EDITED;
+          recommendation.recommendation = dto.recommendation!.trim();
           action = CaseReviewChangeAction.CHANGED;
         } else if (dto.action === CaseRecommendationReviewAction.REMOVE) {
-          recommendation.reviewStatus = CaseRecommendationReviewStatus.REMOVED;
+          recommendation.isActive = false;
           action = CaseReviewChangeAction.REMOVED;
         } else {
           throw new BadRequestException(
@@ -546,14 +650,10 @@ export class ReviewsService {
         id: recommendation.id,
         caseContributingFactorId: recommendation.caseContributingFactorId,
         recommendation: recommendation.recommendation,
-        approvedRecommendation: recommendation.approvedRecommendation,
         source: recommendation.source,
-        reviewStatus: recommendation.reviewStatus,
+        isActive: recommendation.isActive,
       };
 
-      // Any recommendation change requires this section to be completed again.
-      review.recommendationsReviewed = false;
-      await manager.getRepository(CaseReview).save(review);
 
       await manager.getRepository(CaseReviewChange).save(
         manager.getRepository(CaseReviewChange).create({
@@ -596,6 +696,13 @@ export class ReviewsService {
         throw new NotFoundException(`Case with ID ${caseId} was not found.`);
       }
 
+      await this.assertReviewingFacilityChair(
+        manager,
+        caseRecord,
+        userId,
+        assignmentId,
+      );
+
       if (caseRecord.status !== CaseStatus.UNDER_REVIEW) {
         throw new ConflictException(
           'The cause can only be reviewed while the case is under review.',
@@ -637,7 +744,7 @@ export class ReviewsService {
         );
       }
 
-      const selectedCauseId = dto.causeId ?? detail.provisionalCauseId;
+      const selectedCauseId = dto.causeId;
 
       await this.casesService.validateCauseForReview(
         caseRecord.caseType,
@@ -650,15 +757,16 @@ export class ReviewsService {
         finalCauseId: detail.finalCauseId,
       };
 
-      const action =
-        selectedCauseId === detail.provisionalCauseId
-          ? CaseReviewChangeAction.CONFIRMED
-          : CaseReviewChangeAction.CHANGED;
+      if (detail.finalCauseId === selectedCauseId) {
+        throw new ConflictException(
+          'This cause is already recorded as the final cause.',
+        );
+      }
+
+      const action = CaseReviewChangeAction.CHANGED;
 
       detail.finalCauseId = selectedCauseId;
 
-      // Recording the final cause does not complete the Chair's cause review.
-      review.causeReviewed = false;
 
       if (caseRecord.caseType === CaseType.MATERNAL) {
         await manager
@@ -670,7 +778,6 @@ export class ReviewsService {
           .save(detail as PerinatalCaseDetail);
       }
 
-      const savedReview = await reviewRepository.save(review);
 
       await manager.getRepository(CaseReviewChange).save(
         manager.getRepository(CaseReviewChange).create({
@@ -689,115 +796,12 @@ export class ReviewsService {
       );
 
       return {
-        review: savedReview,
+        review,
         cause: {
           provisionalCauseId: detail.provisionalCauseId,
           finalCauseId: selectedCauseId,
-          sectionCompleted: false,
         },
       };
-    });
-  }
-
-  async completeSection(
-    caseId: string,
-    section: 'CAUSE' | 'CONTRIBUTING_FACTORS' | 'RECOMMENDATIONS',
-    userId: string,
-    assignmentId: string,
-  ) {
-    // Check organization scope before changing review data.
-    await this.casesService.findOne(caseId, userId, assignmentId);
-
-    return this.dataSource.transaction(async (manager) => {
-      // Lock the case so item edits and section completion cannot race.
-      const caseRecord = await manager
-        .getRepository(Case)
-        .createQueryBuilder('case')
-        .setLock('pessimistic_write')
-        .where('case.id = :caseId', { caseId })
-        .getOne();
-
-      if (!caseRecord) {
-        throw new NotFoundException(`Case with ID ${caseId} was not found.`);
-      }
-
-      if (caseRecord.status !== CaseStatus.UNDER_REVIEW) {
-        throw new ConflictException(
-          'Review sections can only be completed while the case is under review.',
-        );
-      }
-
-      const reviewRepository = manager.getRepository(CaseReview);
-      const review = await reviewRepository.findOne({ where: { caseId } });
-
-      if (!review) {
-        throw new NotFoundException(
-          `No review has been started for case ${caseId}.`,
-        );
-      }
-
-      if (section === 'CAUSE') {
-        if (caseRecord.caseType === CaseType.NEAR_MISS) {
-          throw new BadRequestException(
-            'Cause-of-death review does not apply to near-miss cases.',
-          );
-        }
-
-        const detailRepository =
-          caseRecord.caseType === CaseType.MATERNAL
-            ? manager.getRepository(MaternalCaseDetail)
-            : manager.getRepository(PerinatalCaseDetail);
-        const detail = await detailRepository.findOne({ where: { caseId } });
-
-        if (!detail?.finalCauseId) {
-          throw new ConflictException(
-            'A final cause of death must be recorded before completing this section.',
-          );
-        }
-
-        review.causeReviewed = true;
-      } else if (section === 'CONTRIBUTING_FACTORS') {
-        // Only reporter-selected factors are active gaps; deselected history remains visible.
-        const factors = await manager
-          .getRepository(CaseContributingFactor)
-          .find({
-            where: { caseId, reporterSelected: true },
-          });
-        const pendingFactor = factors.find(
-          (factor) =>
-            factor.reviewStatus === CaseContributingFactorReviewStatus.PENDING,
-        );
-
-        if (pendingFactor) {
-          throw new ConflictException(
-            'All reporter-selected contributing factors must be confirmed or removed first.',
-          );
-        }
-
-        review.contributingFactorsReviewed = true;
-      } else if (section === 'RECOMMENDATIONS') {
-        // Recommendations remain reviewable even when their linked factor was removed.
-        const recommendations = await manager
-          .getRepository(CaseRecommendation)
-          .find({ where: { caseId } });
-        const pendingRecommendation = recommendations.find(
-          (recommendation) =>
-            recommendation.reviewStatus ===
-            CaseRecommendationReviewStatus.PENDING,
-        );
-
-        if (pendingRecommendation) {
-          throw new ConflictException(
-            'All recommendations must be confirmed, edited, or removed first.',
-          );
-        }
-
-        review.recommendationsReviewed = true;
-      } else {
-        throw new BadRequestException('Unsupported review section.');
-      }
-
-      return reviewRepository.save(review);
     });
   }
 
@@ -816,6 +820,13 @@ export class ReviewsService {
         throw new NotFoundException(`Case with ID ${caseId} was not found.`);
       }
 
+      await this.assertReviewingFacilityChair(
+        manager,
+        caseRecord,
+        userId,
+        assignmentId,
+      );
+
       if (caseRecord.status !== CaseStatus.UNDER_REVIEW) {
         throw new ConflictException(
           'Only a case under review can be finalized.',
@@ -832,56 +843,62 @@ export class ReviewsService {
         );
       }
 
-      // Require explicit completion of every applicable review section.
-      if (caseRecord.caseType !== CaseType.NEAR_MISS && !review.causeReviewed) {
-        throw new ConflictException(
-          'The cause review section is not complete.',
-        );
-      }
 
-      if (!review.contributingFactorsReviewed) {
-        throw new ConflictException(
-          'The contributing-factors review section is not complete.',
-        );
-      }
-
-      if (!review.recommendationsReviewed) {
-        throw new ConflictException(
-          'The recommendations review section is not complete.',
-        );
-      }
-
-      // Recheck the underlying records so stale flags cannot bypass finalization.
-      const pendingFactor = await manager
-        .getRepository(CaseContributingFactor)
-        .findOne({
-          where: {
-            caseId,
-            reporterSelected: true,
-            reviewStatus: CaseContributingFactorReviewStatus.PENDING,
-          },
-        });
-
-      if (pendingFactor) {
-        throw new ConflictException(
-          'There are still pending contributing factors to review.',
-        );
-      }
-
-      const pendingRecommendation = await manager
+      // An active recommendation must always belong to an active factor.
+      const recommendationWithInactiveFactor = await manager
         .getRepository(CaseRecommendation)
-        .findOne({
+        .createQueryBuilder('recommendation')
+        .innerJoin('recommendation.caseContributingFactor', 'factor')
+        .where('recommendation.caseId = :caseId', { caseId })
+        .andWhere('recommendation.isActive = :recommendationActive', {
+          recommendationActive: true,
+        })
+        .andWhere('factor.isActive = :factorActive', {
+          factorActive: false,
+        })
+        .getOne();
+
+      if (recommendationWithInactiveFactor) {
+        throw new ConflictException(
+          'An active recommendation is linked to an inactive contributing factor. Remove or correct that recommendation before finalizing the review.',
+        );
+      }
+
+      const activeFactorCount = await manager
+        .getRepository(CaseContributingFactor)
+        .count({
           where: {
             caseId,
-            reviewStatus: CaseRecommendationReviewStatus.PENDING,
+            isActive: true,
           },
         });
 
-      if (pendingRecommendation) {
+      if (activeFactorCount === 0) {
         throw new ConflictException(
-          'There are still pending recommendations to review.',
+          'At least one active contributing factor is required before finalizing the review.',
         );
       }
+
+      const factorWithoutRecommendation = await manager
+        .getRepository(CaseContributingFactor)
+        .createQueryBuilder('factor')
+        .leftJoin(
+          CaseRecommendation,
+          'recommendation',
+          'recommendation.caseContributingFactorId = factor.id AND recommendation.isActive = :recommendationActive',
+          { recommendationActive: true },
+        )
+        .where('factor.caseId = :caseId', { caseId })
+        .andWhere('factor.isActive = :factorActive', { factorActive: true })
+        .andWhere('recommendation.id IS NULL')
+        .getOne();
+
+      if (factorWithoutRecommendation) {
+        throw new ConflictException(
+          'Every active contributing factor must have at least one active recommendation before the review can be finalized.',
+        );
+      }
+
 
       if (caseRecord.caseType !== CaseType.NEAR_MISS) {
         const detailRepository =
@@ -914,5 +931,28 @@ export class ReviewsService {
 
       return review;
     });
+  }
+
+  private async assertReviewingFacilityChair(
+    manager: EntityManager,
+    caseRecord: Case,
+    userId: string,
+    assignmentId: string,
+  ): Promise<void> {
+    const facilityId =
+      caseRecord.responsibleFacilityId ?? caseRecord.facilityId;
+
+    if (!facilityId) {
+      throw new ConflictException(
+        'The case has no responsible facility. A Facility MPDSR Chair cannot be identified.',
+      );
+    }
+
+    await this.casesService.assertFacilityChair(
+      manager,
+      userId,
+      assignmentId,
+      facilityId,
+    );
   }
 }

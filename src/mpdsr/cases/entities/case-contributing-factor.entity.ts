@@ -12,10 +12,7 @@ import type { Relation } from 'typeorm';
 
 import { Case } from './case.entity.js';
 import { ContributingFactor } from '../../contributing-factors/entities/contributing-factor.entity.js';
-import {
-  CaseContributingFactorReviewStatus,
-  CaseContributingFactorSource,
-} from '../enums/case-contributing-factor.enum.js';
+import { CaseContributingFactorSource } from '../enums/case-contributing-factor.enum.js';
 
 @Entity('caseContributingFactors')
 @Index(
@@ -58,12 +55,8 @@ export class CaseContributingFactor {
   })
   source: CaseContributingFactorSource;
 
-  @Column({
-    type: 'enum',
-    enum: CaseContributingFactorReviewStatus,
-    default: CaseContributingFactorReviewStatus.PENDING,
-  })
-  reviewStatus: CaseContributingFactorReviewStatus;
+  @Column({ type: 'boolean', default: true })
+  isActive: boolean;
 
   @CreateDateColumn({ type: 'datetime' })
   createdAt: Date;

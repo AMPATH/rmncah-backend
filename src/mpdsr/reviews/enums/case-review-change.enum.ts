@@ -5,7 +5,6 @@ export enum CaseReviewChangeItemType {
 }
 
 export enum CaseReviewChangeAction {
-  CONFIRMED = 'CONFIRMED',
   CHANGED = 'CHANGED',
   ADDED = 'ADDED',
   REMOVED = 'REMOVED',

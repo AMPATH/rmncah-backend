@@ -51,7 +51,7 @@ export class Case {
   @Column({
     type: 'enum',
     enum: CaseStatus,
-    default: CaseStatus.NOTIFIED,
+    default: CaseStatus.DRAFT,
   })
   status: CaseStatus;
 

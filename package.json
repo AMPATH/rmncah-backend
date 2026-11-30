@@ -36,6 +36,8 @@
     "seed:contributing-factors": "npm run build && node --env-file=.env dist/database/seeds/contributing-factor.seed.js"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1178.0",
+    "@aws-sdk/s3-request-presigner": "^3.1178.0",
     "@nestjs-modules/mailer": "^4.0.0",
     "@nestjs/common": "^12.0.1",
     "@nestjs/config": "^12.1.1",
@@ -45,6 +47,7 @@
     "@nestjs/observe": "^0.3.20",
     "@nestjs/passport": "^12.0.1",
     "@nestjs/platform-express": "^12.6.0",
+    "@nestjs/schedule": "^12.0.4",
     "@nestjs/serve-static": "^12.1.1",
     "@nestjs/swagger": "^12.1.2",
     "@nestjs/typeorm": "^12.0.3",
