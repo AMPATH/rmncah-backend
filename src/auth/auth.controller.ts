@@ -39,6 +39,7 @@ import { LoginResponseDto } from './dto/responses/login-response.dto.js';
 import { RefreshTokenResponseDto } from './dto/responses/refresh-token-response.dto.js';
 import { MessageResponseDto } from './dto/responses/message-response.dto.js';
 import { UserSessionsResponseDto } from './dto/responses/user-session-response.dto.js';
+import { MyAccessService } from './access/my-access.service.js';
 
 @ApiTags('Authentication')
 @Controller('auth')
@@ -46,6 +47,7 @@ export class AuthController {
   constructor(
     private readonly authService: AuthService,
     private readonly passwordResetsService: PasswordResetsService,
+    private readonly myAccessService: MyAccessService,
   ) {}
 
   // Returns the currently authenticated user.
@@ -66,6 +68,23 @@ export class AuthController {
   @UseGuards(JwtAuthGuard)
   getProfile(@CurrentUser() user: AuthenticatedUser) {
     return user;
+  }
+
+  // Returns what the signed-in person may do: programmes, roles, places and permissions.
+  @ApiOperation({
+    summary: 'Get current user access',
+    description:
+      'Returns the programmes the signed-in user can open, their platform roles, and for each place they are assigned to, the roles they hold there and the permissions those roles grant. The frontend uses this to decide what to show; every request is still checked.',
+  })
+  @ApiBearerAuth('access-token')
+  @ApiUnauthorizedResponse({
+    type: ApiErrorResponseDto,
+    description: 'Missing, invalid or expired access token.',
+  })
+  @Get('me/access')
+  @UseGuards(JwtAuthGuard)
+  getAccess(@CurrentUser() user: AuthenticatedUser) {
+    return this.myAccessService.getAccess(user.id);
   }
 
   // Authenticates a user and creates a session.
