@@ -9,10 +9,10 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 
 import {
-
+  DataSource,
   EntityManager,
+  Repository,
 } from 'typeorm';
-import { DataSource, Repository } from 'typeorm';
 
 import { UpdateUserDto } from './dto/update-user.dto.js';
 import { CreateUserDto } from './dto/create-user.dto.js';

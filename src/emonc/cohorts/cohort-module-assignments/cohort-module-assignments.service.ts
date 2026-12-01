@@ -4,6 +4,7 @@ import {
   NotFoundException,
   BadRequestException,
   ConflictException,
+  ForbiddenException,
 } from '@nestjs/common';
 
 import { InjectRepository } from '@nestjs/typeorm';
@@ -33,7 +34,25 @@ export class CohortModuleAssignmentsService {
     private readonly userRepository: Repository<User>,
   ) {}
 
-  // Assign a published training module to a cohort
+  // Retrieve all published training modules with their active sections
+  async findPublishedModules(): Promise<TrainingModule[]> {
+    return this.trainingModuleRepository
+      .createQueryBuilder('module')
+      .leftJoinAndSelect(
+        'module.sections',
+        'section',
+        'section.isActive = :isActive',
+        { isActive: true },
+      )
+      .where('module.status = :status', {
+        status: TrainingModuleStatus.PUBLISHED,
+      })
+      .orderBy('module.createdAt', 'DESC')
+      .addOrderBy('section.displayOrder', 'ASC')
+      .getMany();
+  }
+
+  // Assign a published training module to a mentor's cohort
   async assignModule(
     cohortId: string,
     trainingModuleId: string,
@@ -46,6 +65,13 @@ export class CohortModuleAssignmentsService {
     if (!cohort) {
       throw new NotFoundException(
         `Cohort with ID ${cohortId} not found`,
+      );
+    }
+
+    // Ensure only the assigned mentor can manage the cohort
+    if (cohort.mentorId !== assignedBy) {
+      throw new ForbiddenException(
+        'You are not authorized to assign modules to this cohort',
       );
     }
 
@@ -99,7 +125,7 @@ export class CohortModuleAssignmentsService {
     return this.assignmentRepository.save(assignment);
   }
 
-  // Retrieve all modules assigned to a cohort
+  // Retrieve all modules assigned to a cohort with active sections and materials
   async findByCohort(
     cohortId: string,
   ): Promise<CohortModuleAssignment[]> {
@@ -113,23 +139,46 @@ export class CohortModuleAssignmentsService {
       );
     }
 
-    return this.assignmentRepository.find({
-      where: { cohortId },
-      relations: {
-        trainingModule: true,
-        assigner: true,
-      },
-      order: {
-        assignedAt: 'DESC',
-      },
-    });
+    return this.assignmentRepository
+      .createQueryBuilder('assignment')
+      .leftJoinAndSelect('assignment.trainingModule', 'module')
+      .leftJoinAndSelect(
+        'module.sections',
+        'section',
+        'section.isActive = :isActive',
+        { isActive: true },
+      )
+      .leftJoinAndSelect('section.learningMaterials', 'material')
+      .leftJoinAndSelect('assignment.assigner', 'assigner')
+      .where('assignment.cohortId = :cohortId', { cohortId })
+      .orderBy('assignment.assignedAt', 'DESC')
+      .addOrderBy('section.displayOrder', 'ASC')
+      .getMany();
   }
 
   // Remove a module assignment from a cohort
   async removeAssignment(
     cohortId: string,
     assignmentId: string,
+    assignedBy: string,
   ): Promise<{ message: string }> {
+    const cohort = await this.cohortRepository.findOne({
+      where: { id: cohortId },
+    });
+
+    if (!cohort) {
+      throw new NotFoundException(
+        `Cohort with ID ${cohortId} not found`,
+      );
+    }
+
+    // Ensure only the assigned mentor can remove the module
+    if (cohort.mentorId !== assignedBy) {
+      throw new ForbiddenException(
+        'You are not authorized to remove modules from this cohort',
+      );
+    }
+
     const assignment = await this.assignmentRepository.findOne({
       where: {
         id: assignmentId,
