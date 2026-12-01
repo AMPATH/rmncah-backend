@@ -45,14 +45,8 @@ export class CaseReview {
   @Column({ type: 'date' })
   reviewDate: string;
 
-  @Column({ type: 'boolean', default: false })
-  causeReviewed: boolean;
 
-  @Column({ type: 'boolean', default: false })
-  contributingFactorsReviewed: boolean;
 
-  @Column({ type: 'boolean', default: false })
-  recommendationsReviewed: boolean;
 
   @OneToMany(() => CaseReviewChange, (change) => change.review)
   changes: Relation<CaseReviewChange[]>;

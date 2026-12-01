@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { ScheduleModule } from '@nestjs/schedule';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { createObserveModule } from '@nestjs/observe';
@@ -22,11 +23,13 @@ import { APP_GUARD } from '@nestjs/core';
 import { JwtAuthGuard } from './auth/guards/jwt-auth.guard.js';
 import { EmailModule } from './shared/email/email.module.js';
 import { InvitationsModule } from './shared/invitations/invitations.module.js';
+import { FileStorageModule } from './shared/file-storage/file-storage.module.js';
 
 export const { ObserveModule, ObserveInstrument } = createObserveModule();
 
 @Module({
   imports: [
+    ScheduleModule.forRoot(),
     ConfigModule.forRoot({
       isGlobal: true,
       envFilePath: '.env',
@@ -58,6 +61,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     UserOrganizationAssignmentsModule,
     RbacModule,
     AuthModule,
+    FileStorageModule,
   ],
 
   controllers: [AppController],

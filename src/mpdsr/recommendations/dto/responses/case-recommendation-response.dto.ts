@@ -1,9 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
-import {
-  CaseRecommendationReviewStatus,
-  CaseRecommendationSource,
-} from '../../enums/case-recommendation.enum.js';
+import { CaseRecommendationSource } from '../../enums/case-recommendation.enum.js';
 
 export class CaseRecommendationResponseDto {
   @ApiProperty({
@@ -29,12 +26,6 @@ export class CaseRecommendationResponseDto {
   })
   recommendation: string;
 
-  @ApiPropertyOptional({
-    description: 'Approved or edited recommendation, when available.',
-    nullable: true,
-  })
-  approvedRecommendation: string | null;
-
   @ApiProperty({
     description: 'Origin of the recommendation.',
     enum: CaseRecommendationSource,
@@ -43,11 +34,10 @@ export class CaseRecommendationResponseDto {
   source: CaseRecommendationSource;
 
   @ApiProperty({
-    description: 'Current review status of the recommendation.',
-    enum: CaseRecommendationReviewStatus,
-    example: CaseRecommendationReviewStatus.PENDING,
+    description: 'Whether this recommendation remains part of the agreed case findings.',
+    example: true,
   })
-  reviewStatus: CaseRecommendationReviewStatus;
+  isActive: boolean;
 
   @ApiProperty({
     description: 'Date the recommendation was created.',

@@ -54,6 +54,7 @@ export enum PregnancyOutcome {
 }
 
 export enum CaseStatus {
+  DRAFT = 'DRAFT',
   NOTIFIED = 'NOTIFIED',
   UNDER_REVIEW = 'UNDER_REVIEW',
   REVIEW_COMPLETED = 'REVIEW_COMPLETED',

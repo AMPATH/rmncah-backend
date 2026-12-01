@@ -201,6 +201,13 @@ const permissions = [
     description: 'End or revoke user organizational assignments.',
     module: SystemModule.PLATFORM,
   },
+  {
+    code: 'platform.recommendation_escalations.read',
+    name: 'View Unassigned Recommendation Escalations',
+    description:
+      'Monitor unassigned recommendation escalations without access to clinical case details.',
+    module: SystemModule.PLATFORM,
+  },
 
   /*
    * MPDSR - CASES
@@ -270,6 +277,23 @@ const permissions = [
     name: 'Reopen Case Reviews',
     description:
       'Reopen finalized case reviews through an authorized workflow.',
+    module: SystemModule.MPDSR,
+  },
+
+  /*
+   * MPDSR - CASE CLOSURE APPROVALS
+   */
+
+  {
+    code: 'mpdsr.approvals.read',
+    name: 'View Case Closure Approvals',
+    description: 'View case closure readiness and decision history.',
+    module: SystemModule.MPDSR,
+  },
+  {
+    code: 'mpdsr.approvals.decide',
+    name: 'Decide Case Closure',
+    description: 'Approve or reject final MPDSR case closure.',
     module: SystemModule.MPDSR,
   },
 
@@ -376,6 +400,20 @@ const permissions = [
     code: 'mpdsr.escalation_matrix.manage',
     name: 'Manage Escalation Matrix',
     description: 'Configure recommendation escalation rules.',
+    module: SystemModule.MPDSR,
+  },
+  {
+    code: 'mpdsr.recommendation_escalations.read',
+    name: 'View Assigned Recommendation Escalations',
+    description:
+      'View recommendation escalations assigned to the active PCN Coordinator role assignment.',
+    module: SystemModule.MPDSR,
+  },
+  {
+    code: 'mpdsr.recommendation_escalations.claim',
+    name: 'Claim Recommendation Escalations',
+    description:
+      'Claim open recommendation escalations that have no assigned PCN Coordinator.',
     module: SystemModule.MPDSR,
   },
 
@@ -655,6 +693,7 @@ const rolePermissionMappings: Record<string, string[]> = {
     'platform.organization_assignments.read',
     'platform.organization_assignments.update',
     'platform.organization_assignments.revoke',
+    'platform.recommendation_escalations.read',
   ],
 
   /*
@@ -667,6 +706,8 @@ const rolePermissionMappings: Record<string, string[]> = {
     'mpdsr.cases.update',
     'mpdsr.recommendations.create',
     'mpdsr.recommendations.read',
+    'mpdsr.recommendations.accept',
+    'mpdsr.recommendations.mark_done',
   ],
 
   FACILITY_REPORTER: [
@@ -676,6 +717,8 @@ const rolePermissionMappings: Record<string, string[]> = {
     'mpdsr.case_reviews.read',
     'mpdsr.recommendations.create',
     'mpdsr.recommendations.read',
+    'mpdsr.recommendations.accept',
+    'mpdsr.recommendations.mark_done',
     'mpdsr.recommendations.update',
   ],
 
@@ -686,6 +729,8 @@ const rolePermissionMappings: Record<string, string[]> = {
     'mpdsr.case_reviews.read',
     'mpdsr.case_reviews.update',
     'mpdsr.case_reviews.finalize',
+    'mpdsr.approvals.read',
+    'mpdsr.approvals.decide',
     'mpdsr.recommendations.read',
     'mpdsr.recommendations.assign',
     'mpdsr.recommendations.approve',
@@ -708,28 +753,25 @@ const rolePermissionMappings: Record<string, string[]> = {
   ],
 
   PCN_COORDINATOR: [
-    'mpdsr.cases.read',
-    'mpdsr.recommendations.read',
+    'mpdsr.recommendation_escalations.read',
+    'mpdsr.recommendation_escalations.claim',
     'mpdsr.recommendations.reassign',
-    'mpdsr.recommendations.accept',
-    'mpdsr.reports.read',
-    'mpdsr.escalation_matrix.read',
   ],
 
   SUBCOUNTY_COORDINATOR: [
     'mpdsr.cases.read',
     'mpdsr.recommendations.read',
-    'mpdsr.recommendations.approve',
-    'mpdsr.recommendations.reject',
+    'mpdsr.recommendations.accept',
+    'mpdsr.recommendations.mark_done',
     'mpdsr.reports.read',
   ],
 
   COUNTY_SURVEILLANCE_LEAD: [
     'mpdsr.cases.read',
     'mpdsr.recommendations.read',
-    'mpdsr.recommendations.approve',
-    'mpdsr.recommendations.reject',
+    'mpdsr.recommendations.accept',
     'mpdsr.recommendations.reopen',
+    'mpdsr.recommendations.mark_done',
     'mpdsr.reports.read',
     'mpdsr.reports.export',
     'mpdsr.escalation_matrix.read',

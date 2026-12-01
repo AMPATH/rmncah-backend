@@ -43,6 +43,18 @@ export class RecommendationAssignmentResponseDto {
   @ApiProperty({ type: String, nullable: true })
   instructions: string | null;
 
+  @ApiProperty({ type: String, nullable: true, format: 'uuid' })
+  acceptedBy: string | null;
+
+  @ApiProperty({ type: String, nullable: true, format: 'date-time' })
+  acceptedAt: Date | null;
+
+  @ApiProperty({ type: String, nullable: true, format: 'uuid' })
+  declinedBy: string | null;
+
+  @ApiProperty({ type: String, nullable: true, format: 'date-time' })
+  declinedAt: Date | null;
+
   @ApiProperty({ type: String, nullable: true })
   declineReason: string | null;
 

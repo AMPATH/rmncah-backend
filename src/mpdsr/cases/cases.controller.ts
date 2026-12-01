@@ -117,4 +117,17 @@ export class CasesController {
   ) {
     return this.casesService.softDeleteCase(id, user.id, assignmentId);
   }
+  @ApiStandardSuccessResponse(CaseResponseDto, {
+    description: 'MPDSR case submitted successfully.',
+  })
+  @ApiOperation({ summary: 'Submit a completed MPDSR case for review' })
+  @Post(':id/submit')
+  @RequirePermissions(SystemModule.MPDSR, 'mpdsr.cases.update')
+  submit(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Headers('x-organization-assignment-id') assignmentId: string,
+  ) {
+    return this.casesService.submitCase(id, user.id, assignmentId);
+  }
 }

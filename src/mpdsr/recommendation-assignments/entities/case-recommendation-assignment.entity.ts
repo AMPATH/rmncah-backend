@@ -142,6 +142,32 @@ export class CaseRecommendationAssignment {
   @Column({ type: 'text', nullable: true })
   declineReason: string | null;
 
+  @Column({ type: 'datetime', nullable: true })
+  declinedAt: Date | null;
+
+  @Column({ type: 'varchar', length: 36, nullable: true })
+  acceptedBy: string | null;
+
+  @ManyToOne(() => User, {
+    nullable: true,
+    onDelete: 'RESTRICT',
+  })
+  @JoinColumn({ name: 'acceptedBy' })
+  acceptedByUser: Relation<User> | null;
+
+  @Column({ type: 'datetime', nullable: true })
+  acceptedAt: Date | null;
+
+  @Column({ type: 'varchar', length: 36, nullable: true })
+  declinedBy: string | null;
+
+  @ManyToOne(() => User, {
+    nullable: true,
+    onDelete: 'RESTRICT',
+  })
+  @JoinColumn({ name: 'declinedBy' })
+  declinedByUser: Relation<User> | null;
+
   @Column({ type: 'text', nullable: true })
   reassignmentReason: string | null;
 

@@ -6,9 +6,8 @@ import {
 } from 'class-validator';
 
 export class ReviewCaseCauseDto {
-  @IsOptional()
-  @IsUUID(undefined)
-  causeId?: string;
+  @IsUUID()
+  causeId!: string;
 
   @IsOptional()
   @IsString()

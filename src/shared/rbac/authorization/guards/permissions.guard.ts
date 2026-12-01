@@ -24,6 +24,12 @@ interface AuthenticatedRequest {
   };
 }
 
+const SCOPE_INDEPENDENT_MPDSR_PERMISSIONS = new Set([
+  'mpdsr.recommendation_escalations.read',
+  'mpdsr.recommendation_escalations.claim',
+  'mpdsr.recommendations.reassign',
+]);
+
 @Injectable()
 export class PermissionsGuard implements CanActivate {
   constructor(
@@ -62,9 +68,20 @@ export class PermissionsGuard implements CanActivate {
 
     const organizationAssignmentId = assignmentHeader?.trim() || undefined;
 
-    if (module !== 'PLATFORM' && !organizationAssignmentId) {
+    const canUseScopeIndependentPermission =
+      module === 'MPDSR' &&
+      permissions.length > 0 &&
+      permissions.every((permission) =>
+        SCOPE_INDEPENDENT_MPDSR_PERMISSIONS.has(permission),
+      );
+
+    if (
+      module !== 'PLATFORM' &&
+      !organizationAssignmentId &&
+      !canUseScopeIndependentPermission
+    ) {
       throw new ForbiddenException(
-        'An organizational assignment is required for this module.',
+        'An organizational assignment is required for this module permission.',
       );
     }
 

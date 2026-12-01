@@ -8,6 +8,10 @@ import { ReviewsModule } from './reviews/reviews.module.js';
 import { ContributingFactorsModule } from './contributing-factors/contributing-factors.module.js';
 import { RecommendationsModule } from './recommendations/recommendations.module.js';
 import { RecommendationAssignmentsModule } from './recommendation-assignments/recommendation-assignments.module.js';
+import { RecommendationEscalationsModule } from './recommendation-escalations/recommendation-escalations.module.js';
+import { RecommendationActivitiesModule } from './recommendation-activities/recommendation-activities.module.js';
+import { ApprovalsModule } from './approvals/approvals.module.js';
+import { NotificationsModule } from './notifications/notifications.module.js';
 
 @Module({
   imports: [
@@ -18,6 +22,10 @@ import { RecommendationAssignmentsModule } from './recommendation-assignments/re
     ContributingFactorsModule,
     RecommendationsModule,
     RecommendationAssignmentsModule,
+    RecommendationEscalationsModule,
+    RecommendationActivitiesModule,
+    ApprovalsModule,
+    NotificationsModule,
   ],
 })
 export class MpdsrModule {}

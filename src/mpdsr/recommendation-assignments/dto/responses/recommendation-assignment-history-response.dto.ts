@@ -1,6 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
 
-import { CaseRecommendationReviewStatus } from '../../../recommendations/enums/case-recommendation.enum.js';
 import { RecommendationAssignmentResponseDto } from './recommendation-assignment-response.dto.js';
 
 export class RecommendationHistorySummaryResponseDto {
@@ -15,12 +14,6 @@ export class RecommendationHistorySummaryResponseDto {
 
   @ApiProperty()
   recommendation: string;
-
-  @ApiProperty({ type: String, nullable: true })
-  approvedRecommendation: string | null;
-
-  @ApiProperty({ enum: CaseRecommendationReviewStatus })
-  reviewStatus: CaseRecommendationReviewStatus;
 }
 
 export class RecommendationAssignmentHistoryResponseDto {

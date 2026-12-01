@@ -33,4 +33,23 @@ export const envValidationSchema = Joi.object({
   SMTP_FROM: Joi.string().required(),
 
   FRONTEND_URL: Joi.string().uri().required(),
+
+  // S3-compatible object storage
+  STORAGE_BUCKET: Joi.string().trim().optional(),
+
+  STORAGE_REGION: Joi.string().trim().default('us-east-1'),
+
+  STORAGE_ENDPOINT: Joi.string().uri().optional(),
+
+  STORAGE_ACCESS_KEY_ID: Joi.string().trim().optional(),
+
+  STORAGE_SECRET_ACCESS_KEY: Joi.string().optional(),
+
+  STORAGE_FORCE_PATH_STYLE: Joi.boolean().default(false),
+
+  STORAGE_PRESIGNED_URL_EXPIRES_IN: Joi.number()
+    .integer()
+    .min(60)
+    .max(604800)
+    .default(300),
 }).unknown(true);

@@ -2,6 +2,7 @@ import {
   ApiBearerAuth,
   ApiOperation,
   ApiTags,
+  ApiQuery,
 } from '@nestjs/swagger';
 
 import { ApiStandardSuccessResponse } from '../../common/decorators/api-success-response.decorator.js';
@@ -13,6 +14,8 @@ import {
   Get,
   Param,
   ParseUUIDPipe,
+  ParseEnumPipe,
+  Query,
   Post,
   UseGuards,
 } from '@nestjs/common';
@@ -29,6 +32,8 @@ import { RecommendationAssignmentHistoryResponseDto } from './dto/responses/reco
 import { DeclineRecommendationAssignmentDto } from './dto/decline-recommendation-assignment.dto.js';
 import { ReassignRecommendationAssignmentDto } from './dto/reassign-recommendation-assignment.dto.js';
 import { RecommendationAssignmentsService } from './recommendation-assignments.service.js';
+import { RecommendationAssignmentLevel } from './enums/recommendation-assignment.enum.js';
+import { EligibleRecommendationAssigneeResponseDto } from './dto/responses/eligible-recommendation-assignee-response.dto.js';
 
 @Controller('recommendations')
 @ApiTags('MPDSR - Recommendation Assignments')
@@ -50,13 +55,14 @@ export class RecommendationAssignmentsController {
     @Param('assignmentId', new ParseUUIDPipe()) assignmentId: string,
     @Body() dto: ReassignRecommendationAssignmentDto,
     @CurrentUser() user: AuthenticatedUser,
-    @Headers('x-organization-assignment-id') organizationAssignmentId: string,
+    @Headers('x-organization-assignment-id')
+    organizationAssignmentId: string | undefined,
   ) {
     return this.recommendationAssignmentsService.reassignAssignment(
       assignmentId,
       dto,
       user.id,
-      organizationAssignmentId,
+      organizationAssignmentId ?? null,
     );
   }
 
@@ -117,6 +123,37 @@ export class RecommendationAssignmentsController {
       recommendationId,
       user.id,
       assignmentId,
+    );
+  }
+
+  @ApiOperation({
+    summary: 'List eligible responsible people for a recommendation assignment',
+  })
+  @ApiQuery({
+    name: 'targetLevel',
+    enum: RecommendationAssignmentLevel,
+    required: true,
+  })
+  @ApiStandardSuccessResponse(EligibleRecommendationAssigneeResponseDto, {
+    description:
+      'Eligible responsible people for the selected organisational level.',
+    isArray: true,
+  })
+  @Get(':recommendationId/eligible-assignees')
+  @RequirePermissions(SystemModule.MPDSR, 'mpdsr.recommendations.assign')
+  getEligibleAssignees(
+    @Param('recommendationId', new ParseUUIDPipe())
+    recommendationId: string,
+    @Query('targetLevel', new ParseEnumPipe(RecommendationAssignmentLevel))
+    targetLevel: RecommendationAssignmentLevel,
+    @CurrentUser() user: AuthenticatedUser,
+    @Headers('x-organization-assignment-id') organizationAssignmentId: string,
+  ) {
+    return this.recommendationAssignmentsService.findEligibleAssignees(
+      recommendationId,
+      targetLevel,
+      user.id,
+      organizationAssignmentId,
     );
   }
 
