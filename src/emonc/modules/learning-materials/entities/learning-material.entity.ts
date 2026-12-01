@@ -49,6 +49,18 @@ export class LearningMaterial {
   // Used for external video links
   @Column({ type: 'varchar', length: 1000, nullable: true })
   externalUrl: string | null;
+//to get the percentage of tehe video duration
+  @Column({
+  type: 'int',
+  nullable: true,
+})
+durationSeconds: number | null;
+
+@Column({
+  type: 'boolean',
+  default: true,
+})
+isRequired: boolean;
 
   @Column({ type: 'int', default: 1 })
   displayOrder: number;
