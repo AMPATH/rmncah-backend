@@ -3,6 +3,7 @@ import {
   IsOptional,
   IsString,
   IsUUID,
+  Matches,
   MaxLength,
   MinLength,
 } from 'class-validator';
@@ -41,4 +42,11 @@ export class ReassignRecommendationAssignmentDto {
   @MinLength(3)
   @MaxLength(2000)
   reason: string;
+
+  // Required when the work is overdue: the new completion date.
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, {
+    message: 'dueDate must use YYYY-MM-DD format.',
+  })
+  dueDate?: string;
 }

@@ -29,6 +29,7 @@ import {
 
 import { UsersService } from './users.service.js';
 import { CreateUserDto } from './dto/create-user.dto.js';
+import { CreateEmoncMentorMenteeDto } from './dto/create-emonc-mentor-mentee.dto.js';
 import { UpdateUserDto } from './dto/update-user.dto.js';
 import { UserResponseDto } from './dto/responses/user-response.dto.js';
 
@@ -82,12 +83,11 @@ export class UsersController {
     return this.usersService.create(createUserDto, request.user.id);
   }
 
-  // Create a shared user account for EmONC Mentor or Mentee onboarding.
-  // Role and facility assignment are handled separately.
+  // Create and onboard an EmONC Mentor or Mentee in one operation.
   @ApiHeader({
     name: 'x-organization-assignment-id',
     required: true,
-    description: 'UUID of the Program Lead\'s active county organizational assignment.',
+    description: 'UUID of the County Mentor RH\'s active county organizational assignment.',
   })
   @Post('emonc-mentor-mentees')
   @RequirePermissions(
@@ -95,22 +95,23 @@ export class UsersController {
     'emonc.users.create_mentor_mentee',
   )
   @ApiOperation({
-    summary: 'Create an EmONC mentor or mentee account',
+    summary: 'Onboard an EmONC mentor or mentee',
     description:
-      'Creates a pending shared user account and sends an invitation. The Program Lead can subsequently assign only the MENTOR or MENTEE role within their authorised county.',
+      'Creates a pending shared user account, assigns the selected facility and MENTOR or MENTEE role within the County Mentor RH\'s authorised county, then sends an invitation after all database changes commit.',
   })
   @ApiStandardSuccessResponse(UserResponseDto, {
     status: 201,
-    description: 'Pending EmONC user account created and invitation issued.',
+    description:
+      'Pending user account, facility assignment and role assignment created; invitation issued.',
   })
   createEmoncMentorMentee(
-    @Body() createUserDto: CreateUserDto,
+    @Body() dto: CreateEmoncMentorMenteeDto,
     @Req() request: { user: { id: string } },
     @Headers('x-organization-assignment-id')
     organizationAssignmentId: string,
   ) {
     return this.usersService.createEmoncMentorMentee(
-      createUserDto,
+      dto,
       request.user.id,
       organizationAssignmentId,
     );

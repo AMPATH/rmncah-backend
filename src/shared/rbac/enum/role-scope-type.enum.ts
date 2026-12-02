@@ -1,0 +1,5 @@
+export enum RoleScopeType {
+  PLATFORM = 'PLATFORM',
+  ORGANIZATION = 'ORGANIZATION',
+  ROLE_ONLY = 'ROLE_ONLY',
+}

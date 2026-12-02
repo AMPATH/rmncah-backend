@@ -47,26 +47,26 @@ export class UserOrganizationAssignmentsController {
     return this.assignmentsService.create(dto, user.id);
   }
 
-  // Program Lead: create a facility assignment within their own county.
+  // County Mentor RH: create a facility assignment within their own county.
   @ApiOperation({
-    summary: 'Create an EmONC facility assignment within the Program Lead county',
+    summary: 'Create an EmONC facility assignment within the County Mentor RH county',
   })
   @ApiHeader({
     name: 'x-organization-assignment-id',
     required: true,
-    description: 'UUID of the Program Lead\'s active county organizational assignment.',
+    description: 'UUID of the County Mentor RH\'s active county organizational assignment.',
   })
   @Post('emonc')
   @RequirePermissions(
     SystemModule.EMONC,
     'emonc.users.create_mentor_mentee',
   )
-  createForProgramLead(
+  createForCountyMentorRh(
     @Body() dto: CreateUserOrganizationAssignmentDto,
     @CurrentUser() user: AuthenticatedUser,
     @Headers('x-organization-assignment-id') organizationAssignmentId: string,
   ) {
-    return this.assignmentsService.createForProgramLead(
+    return this.assignmentsService.createForCountyMentorRh(
       dto,
       user.id,
       organizationAssignmentId,

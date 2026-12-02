@@ -17,10 +17,15 @@ export class RecommendationEscalationSchedulerService {
 
   /**
    * Hourly, Nairobi time.
-   * Acceptance reminder: 48h after assignment creation.
-   * Unaccepted escalation: 72h after creation.
-   * Declined escalation: 72h after decline.
-   * Overdue escalation: the day after the due date.
+   * Acceptance reminders are sent daily from one day after assignment
+   * creation until the assignment is accepted.
+   * Unaccepted assignments are escalated after the facility matrix period
+   * (default 3 days) to the configured PCN Coordinator.
+   * Declined assignments follow the same matrix period, counted from decline.
+   * Overdue assignments are escalated the day after their due date.
+   * Due-date reminders are sent daily within the next 7 days.
+   * Open escalations are checked against the current escalation matrix
+   * coordinator.
    */
   @Cron(CronExpression.EVERY_HOUR, {
     name: 'mpdsr-recommendation-escalations',
@@ -45,6 +50,14 @@ export class RecommendationEscalationSchedulerService {
         [
           'declined assignments',
           () => this.escalations.processDeclinedAssignments(now),
+        ],
+        [
+          'due-date reminders',
+          () => this.escalations.processDueDateReminders(now),
+        ],
+        [
+          'open escalation coordinator checks',
+          () => this.escalations.processOpenEscalations(now),
         ],
       ];
 

@@ -46,27 +46,27 @@ export class UserRoleAssignmentsController {
   }
 
   /**
-   * Program Lead: assign MENTOR or MENTEE within their own county.
+   * County Mentor RH: assign MENTOR or MENTEE within their own county.
    */
   @ApiOperation({
-    summary: 'Assign an EmONC mentor or mentee role within the Program Lead county',
+    summary: 'Assign an EmONC mentor or mentee role within the County Mentor RH county',
   })
   @ApiHeader({
     name: 'x-organization-assignment-id',
     required: true,
-    description: 'UUID of the Program Lead\'s active county organizational assignment.',
+    description: 'UUID of the County Mentor RH\'s active county organizational assignment.',
   })
   @Post('emonc')
   @RequirePermissions(
     SystemModule.EMONC,
     'emonc.users.create_mentor_mentee',
   )
-  async assignRoleForProgramLead(
+  async assignRoleForCountyMentorRh(
     @Body() dto: CreateUserRoleAssignmentDto,
     @CurrentUser() user: AuthenticatedUser,
     @Headers('x-organization-assignment-id') organizationAssignmentId: string,
   ) {
-    return this.userRoleAssignmentsService.assignRoleForProgramLead(
+    return this.userRoleAssignmentsService.assignRoleForCountyMentorRh(
       dto,
       user.id,
       organizationAssignmentId,

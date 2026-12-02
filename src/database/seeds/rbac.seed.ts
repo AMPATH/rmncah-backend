@@ -3,10 +3,12 @@ import type { EntityManager } from 'typeorm';
 import dataSource from '../data-source.js';
 
 import { SystemModule } from '../../shared/rbac/enum/system-module.enum.js';
+import { OrganizationLevel } from '../../shared/user-organization-assignments/enum/organization-level.enum.js';
 
 import { Role } from '../../shared/rbac/roles/entities/role.entity.js';
 import { Permission } from '../../shared/rbac/permissions/entities/permission.entity.js';
 import { RolePermission } from '../../shared/rbac/role-permissions/entities/role-permission.entity.js';
+import { RoleScopeType } from '../../shared/rbac/enum/role-scope-type.enum.js';
 
 /*
 |--------------------------------------------------------------------------
@@ -100,6 +102,29 @@ const roles = [
     module: SystemModule.EMONC,
   },
 ];
+
+/*
+| Where each seeded role operates. All roles are managed through the
+| RBAC administration interface after their initial creation.
+*/
+
+const roleScopes: Record<
+  string,
+  { scopeType: RoleScopeType; organizationLevel: OrganizationLevel | null }
+> = {
+  SYSTEM_ADMIN: { scopeType: RoleScopeType.PLATFORM, organizationLevel: null },
+  CHA: { scopeType: RoleScopeType.ORGANIZATION, organizationLevel: OrganizationLevel.COMMUNITY },
+  FACILITY_REPORTER: { scopeType: RoleScopeType.ORGANIZATION, organizationLevel: OrganizationLevel.FACILITY },
+  FACILITY_CHAIR: { scopeType: RoleScopeType.ORGANIZATION, organizationLevel: OrganizationLevel.FACILITY },
+  FACILITY_IN_CHARGE: { scopeType: RoleScopeType.ORGANIZATION, organizationLevel: OrganizationLevel.FACILITY },
+  PCN_COORDINATOR: { scopeType: RoleScopeType.ROLE_ONLY, organizationLevel: null },
+  SUBCOUNTY_COORDINATOR: { scopeType: RoleScopeType.ORGANIZATION, organizationLevel: OrganizationLevel.SUB_COUNTY },
+  COUNTY_SURVEILLANCE_LEAD: { scopeType: RoleScopeType.ORGANIZATION, organizationLevel: OrganizationLevel.COUNTY },
+  PROGRAM_LEAD: { scopeType: RoleScopeType.ORGANIZATION, organizationLevel: OrganizationLevel.COUNTY },
+  COUNTY_MENTOR_RH: { scopeType: RoleScopeType.ORGANIZATION, organizationLevel: OrganizationLevel.COUNTY },
+  MENTOR: { scopeType: RoleScopeType.ORGANIZATION, organizationLevel: OrganizationLevel.FACILITY },
+  MENTEE: { scopeType: RoleScopeType.ORGANIZATION, organizationLevel: OrganizationLevel.FACILITY },
+};
 
 /*
 |--------------------------------------------------------------------------
@@ -206,6 +231,13 @@ const permissions = [
     name: 'View Unassigned Recommendation Escalations',
     description:
       'Monitor unassigned recommendation escalations without access to clinical case details.',
+    module: SystemModule.PLATFORM,
+  },
+  {
+    code: 'platform.audit_logs.read',
+    name: 'Read RBAC Audit Logs',
+    description:
+      'View audit history for roles, permissions and user role assignments.',
     module: SystemModule.PLATFORM,
   },
 
@@ -454,7 +486,7 @@ const permissions = [
     code: 'emonc.users.create_mentor_mentee',
     name: 'Create EmONC Mentor and Mentee Accounts',
     description:
-      'Allows Program Leads to create shared user accounts with MENTOR or MENTEE roles.',
+      'Allows County Mentor RH users to create shared user accounts with MENTOR or MENTEE roles.',
     module: SystemModule.EMONC,
   },
 
@@ -694,6 +726,7 @@ const rolePermissionMappings: Record<string, string[]> = {
     'platform.organization_assignments.update',
     'platform.organization_assignments.revoke',
     'platform.recommendation_escalations.read',
+    'platform.audit_logs.read',
   ],
 
   /*
@@ -786,13 +819,13 @@ const rolePermissionMappings: Record<string, string[]> = {
     'emonc.modules.read',
     'emonc.modules.update',
     'emonc.modules.publish',
-    'emonc.users.create_mentor_mentee',
     'emonc.reports.read',
     'emonc.reports.export',
   ],
 
   COUNTY_MENTOR_RH: [
     'emonc.modules.read',
+    'emonc.users.create_mentor_mentee',
     'emonc.cohorts.read',
     'emonc.cohorts.review',
     'emonc.cohorts.approve',
@@ -878,6 +911,10 @@ function validateRolePermissionMappings(): void {
     if (!Object.hasOwn(rolePermissionMappings, role.code)) {
       throw new Error(`Missing permission mapping for role: ${role.code}`);
     }
+
+    if (!Object.hasOwn(roleScopes, role.code)) {
+      throw new Error(`Missing scope for role: ${role.code}`);
+    }
   }
 
   // Validate permission definitions.
@@ -946,23 +983,32 @@ function validateRolePermissionMappings(): void {
 |--------------------------------------------------------------------------
 */
 
-async function seedRoles(manager: EntityManager): Promise<Map<string, Role>> {
+async function seedRoles(
+  manager: EntityManager,
+): Promise<{ seededRoles: Map<string, Role>; createdRoleCodes: Set<string> }> {
   const repository = manager.getRepository(Role);
   const seededRoles = new Map<string, Role>();
+  const createdRoleCodes = new Set<string>();
 
   for (const roleData of roles) {
     let role = await repository.findOne({
       where: { code: roleData.code },
     });
 
+    const definition = {
+      ...roleData,
+      ...roleScopes[roleData.code],
+    };
+
     if (role) {
       // Update role details without overwriting isActive.
-      Object.assign(role, roleData);
+      Object.assign(role, definition);
     } else {
       role = repository.create({
-        ...roleData,
+        ...definition,
         isActive: true,
       });
+      createdRoleCodes.add(roleData.code);
     }
 
     const savedRole = await repository.save(role);
@@ -972,7 +1018,7 @@ async function seedRoles(manager: EntityManager): Promise<Map<string, Role>> {
     console.log(`Seeded role: ${savedRole.code}`);
   }
 
-  return seededRoles;
+  return { seededRoles, createdRoleCodes };
 }
 
 /*
@@ -1010,13 +1056,13 @@ async function seedPermissions(
 
 /*
 |--------------------------------------------------------------------------
-| SYNCHRONIZE ROLE-PERMISSION ASSIGNMENTS
+| INITIAL ROLE-PERMISSION ASSIGNMENTS
 |--------------------------------------------------------------------------
 |
-| The seed is the source of truth for mappings belonging to seeded roles.
-|
-| Existing mappings not present in the seed are removed.
-| Missing mappings are inserted.
+| The mappings below are the starting permissions of each built-in role.
+| They are applied only when the seed creates the role. After that,
+| administrators manage role permissions in the application, and the seed
+| never adds or removes them, so their changes survive every seed run.
 |
 | Custom roles, permissions and user-role assignments are not deleted.
 |
@@ -1026,12 +1072,18 @@ async function seedRolePermissions(
   manager: EntityManager,
   seededRoles: Map<string, Role>,
   seededPermissions: Map<string, Permission>,
+  createdRoleCodes: Set<string>,
 ): Promise<void> {
   const repository = manager.getRepository(RolePermission);
 
   for (const [roleCode, permissionCodes] of Object.entries(
     rolePermissionMappings,
   )) {
+    if (!createdRoleCodes.has(roleCode)) {
+      console.log(`Kept administrator-managed permissions for role: ${roleCode}`);
+      continue;
+    }
+
     const role = seededRoles.get(roleCode);
 
     if (!role) {
@@ -1114,11 +1166,16 @@ async function seedRbac(): Promise<void> {
     await dataSource.transaction(async (manager: EntityManager) => {
       console.log('Starting RBAC seeding...');
 
-      const seededRoles = await seedRoles(manager);
+      const { seededRoles, createdRoleCodes } = await seedRoles(manager);
 
       const seededPermissions = await seedPermissions(manager);
 
-      await seedRolePermissions(manager, seededRoles, seededPermissions);
+      await seedRolePermissions(
+        manager,
+        seededRoles,
+        seededPermissions,
+        createdRoleCodes,
+      );
 
       console.log('RBAC seeding completed successfully.');
     });
