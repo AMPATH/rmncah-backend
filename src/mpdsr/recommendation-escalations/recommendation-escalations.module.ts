@@ -17,6 +17,10 @@ import { Role } from '../../shared/rbac/roles/entities/role.entity.js';
 
 import { RecommendationEscalation } from './entities/recommendation-escalation.entity.js';
 import { RecommendationEscalationNotification } from './entities/recommendation-escalation-notification.entity.js';
+import { EscalationMatrix } from './escalation-matrix/escalation-matrix.entity.js';
+import { EscalationMatrixController } from './escalation-matrix/escalation-matrix.controller.js';
+import { EscalationMatrixService } from './escalation-matrix/escalation-matrix.service.js';
+import { Facility } from '../../facilities/entities/facility.entity.js';
 
 import { RecommendationEscalationsController } from './recommendation-escalations.controller.js';
 import { RecommendationEscalationsService } from './recommendation-escalations.service.js';
@@ -36,16 +40,22 @@ import { NotificationsModule } from '../notifications/notifications.module.js';
       RecommendationCompletionSubmission,
       RecommendationEscalation,
       RecommendationEscalationNotification,
+      EscalationMatrix,
+      Facility,
       User,
       UserOrganizationAssignment,
       UserRoleAssignment,
       Role,
     ]),
   ],
-  controllers: [RecommendationEscalationsController],
+  controllers: [
+    RecommendationEscalationsController,
+    EscalationMatrixController,
+  ],
   providers: [
     RecommendationEscalationsService,
     RecommendationEscalationSchedulerService,
+    EscalationMatrixService,
   ],
   exports: [RecommendationEscalationsService],
 })
