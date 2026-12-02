@@ -18,4 +18,6 @@ export enum RecommendationAssignmentStatus {
   SUPERSEDED = 'SUPERSEDED',
   CANCELLED = 'CANCELLED',
   COMPLETED = 'COMPLETED',
+  // Moved to the PCN Coordinator (unaccepted, declined or overdue).
+  ESCALATED = 'ESCALATED',
 }
