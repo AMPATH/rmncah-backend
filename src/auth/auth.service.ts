@@ -5,7 +5,6 @@ import {
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 
-import { UsersService } from '../shared/users/users.service.js';
 import { AccountStatus } from '../shared/users/enum/users.enum.js';
 import { InvitationsService } from '../shared/invitations/invitations.service.js';
 import { AcceptInvitationDto } from './dto/accept-invitation.dto.js';
@@ -13,6 +12,8 @@ import { ChangePasswordDto } from './dto/change-password.dto.js';
 import { PasswordService } from './password.service.js';
 import { LoginDto } from './dto/login.dto.js';
 import { SessionsService } from './sessions/sessions.service.js';
+import { UsersService } from '../shared/users/users.service.js';
+
 
 @Injectable()
 export class AuthService {

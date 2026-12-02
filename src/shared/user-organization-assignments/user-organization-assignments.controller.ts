@@ -1,4 +1,10 @@
-import { ApiBearerAuth, ApiHeader, ApiOperation, ApiTags } from '@nestjs/swagger';
+
+import {
+  ApiBearerAuth,
+  ApiHeader,
+  ApiOperation,
+  ApiTags,
+} from '@nestjs/swagger';
 
 import {
   Body,
@@ -24,7 +30,6 @@ import { CreateUserOrganizationAssignmentDto } from './dto/create-user-organizat
 import { UserOrganizationAssignmentsService } from './user-organization-assignments.service.js';
 
 @Controller('user-organization-assignments')
-
 @ApiTags('Platform - Organization Assignments')
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard, PermissionsGuard)
@@ -33,7 +38,7 @@ export class UserOrganizationAssignmentsController {
     private readonly assignmentsService: UserOrganizationAssignmentsService,
   ) {}
 
-  // Create an organization assignment.
+  // Create a platform-level organization assignment.
   @ApiOperation({ summary: 'Create an organization assignment' })
   @Post()
   @RequirePermissions(
@@ -49,12 +54,14 @@ export class UserOrganizationAssignmentsController {
 
   // County Mentor RH: create a facility assignment within their own county.
   @ApiOperation({
-    summary: 'Create an EmONC facility assignment within the County Mentor RH county',
+    summary:
+      'Create an EmONC facility assignment within the County Mentor RH county',
   })
   @ApiHeader({
     name: 'x-organization-assignment-id',
     required: true,
-    description: 'UUID of the County Mentor RH\'s active county organizational assignment.',
+    description:
+      "UUID of the County Mentor RH's active county organizational assignment.",
   })
   @Post('emonc')
   @RequirePermissions(

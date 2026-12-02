@@ -1,14 +1,24 @@
+
 import { Module } from '@nestjs/common';
-import { MentorsService } from './mentors.service.js';
-import { MentorsController } from './mentors.controller.js';
-import { UsersModule } from '../../shared/users/users.module.js';
-import { User } from '../../shared/users/entities/user.entity.js';
 import { TypeOrmModule } from '@nestjs/typeorm';
-import { InvitationsService } from './invitations/invitations.service.js';
-import { InvitationsModule } from './invitations/invitations.module.js';
+
+import { User } from '../../shared/users/entities/user.entity.js';
+import { UsersModule } from '../../shared/users/users.module.js';
+import { InvitationsModule } from '../../shared/invitations/invitations.module.js';
+import { UserOrganizationAssignmentsModule } from '../../shared/user-organization-assignments/user-organization-assignments.module.js';
+import { UserRoleAssignmentsModule } from '../../shared/rbac/user-role-assignments/user-role-assignments.module.js';
+
+import { MentorsController } from './mentors.controller.js';
+import { MentorsService } from './mentors.service.js';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([User]), UsersModule, InvitationsModule],
+  imports: [
+    TypeOrmModule.forFeature([User]),
+    UsersModule,
+    InvitationsModule,
+    UserOrganizationAssignmentsModule,
+    UserRoleAssignmentsModule,
+  ],
   controllers: [MentorsController],
   providers: [MentorsService],
 })

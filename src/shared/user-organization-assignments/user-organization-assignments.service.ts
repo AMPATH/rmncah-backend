@@ -5,12 +5,19 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { SystemModule } from '../rbac/enum/system-module.enum.js';
+
 import { InjectRepository } from '@nestjs/typeorm';
-import { EntityManager, IsNull, QueryFailedError, Repository } from 'typeorm';
+import {
+  EntityManager,
+  QueryFailedError,
+  Repository,
+} from 'typeorm';
+
+import { SystemModule } from '../rbac/enum/system-module.enum.js';
 
 import { User } from '../users/entities/user.entity.js';
 import { AccountStatus } from '../users/enum/users.enum.js';
+
 import { County } from '../../locations/counties/entities/county.entity.js';
 import { SubCounty } from '../../locations/sub-counties/entities/sub-county.entity.js';
 import { Facility } from '../../facilities/entities/facility.entity.js';
@@ -22,7 +29,10 @@ import { CreateUserOrganizationAssignmentDto } from './dto/create-user-organizat
 import { OrganizationLevel } from './enum/organization-level.enum.js';
 
 type OrganizationField =
-  'countyId' | 'subCountyId' | 'facilityId' | 'communityUnitId';
+  | 'countyId'
+  | 'subCountyId'
+  | 'facilityId'
+  | 'communityUnitId';
 
 @Injectable()
 export class UserOrganizationAssignmentsService {
@@ -49,7 +59,9 @@ export class UserOrganizationAssignmentsService {
     private readonly userRoleAssignmentRepository: Repository<UserRoleAssignment>,
   ) {}
 
-  private getOrganizationTarget(dto: CreateUserOrganizationAssignmentDto): {
+  private getOrganizationTarget(
+    dto: CreateUserOrganizationAssignmentDto,
+  ): {
     field: OrganizationField;
     id: string;
   } {
@@ -83,7 +95,10 @@ export class UserOrganizationAssignmentsService {
       );
     }
 
-    return { field: target.field, id: target.id! };
+    return {
+      field: target.field,
+      id: target.id!,
+    };
   }
 
   private async validateOrganization(
@@ -94,12 +109,15 @@ export class UserOrganizationAssignmentsService {
     const countyRepository = manager
       ? manager.getRepository(County)
       : this.countyRepository;
+
     const subCountyRepository = manager
       ? manager.getRepository(SubCounty)
       : this.subCountyRepository;
+
     const facilityRepository = manager
       ? manager.getRepository(Facility)
       : this.facilityRepository;
+
     const communityUnitRepository = manager
       ? manager.getRepository(CommunityUnit)
       : this.communityUnitRepository;
@@ -138,7 +156,7 @@ export class UserOrganizationAssignmentsService {
   }
 
   /**
-   * Create a facility assignment for a MENTOR/MENTEE under a County Mentor RH.
+   * Create a facility assignment for a MENTOR or MENTEE under a County Mentor RH.
    * The target facility must belong to the County Mentor RH's active county.
    */
   async createForCountyMentorRh(
@@ -150,6 +168,7 @@ export class UserOrganizationAssignmentsService {
     const roleAssignmentRepository = manager
       ? manager.getRepository(UserRoleAssignment)
       : this.userRoleAssignmentRepository;
+
     const facilityRepository = manager
       ? manager.getRepository(Facility)
       : this.facilityRepository;
@@ -157,6 +176,12 @@ export class UserOrganizationAssignmentsService {
     if (dto.level !== OrganizationLevel.FACILITY || !dto.facilityId) {
       throw new ForbiddenException(
         'County Mentor RH may create facility-level assignments only',
+      );
+    }
+
+    if (!actorOrganizationAssignmentId) {
+      throw new ForbiddenException(
+        'An active county organization assignment is required',
       );
     }
 
@@ -170,16 +195,24 @@ export class UserOrganizationAssignmentsService {
         'roleAssignment.organizationAssignment',
         'organizationAssignment',
       )
-      .where('roleAssignment.userId = :actorId', { actorId: assignedBy })
+      .where('roleAssignment.userId = :actorId', {
+        actorId: assignedBy,
+      })
       .andWhere('actorUser.status = :accountStatus', {
         accountStatus: AccountStatus.ACTIVE,
       })
       .andWhere('organizationAssignment.userId = :actorId', {
         actorId: assignedBy,
       })
-      .andWhere('role.code = :roleCode', { roleCode: 'COUNTY_MENTOR_RH' })
-      .andWhere('role.module = :module', { module: SystemModule.EMONC })
-      .andWhere('role.isActive = :isActive', { isActive: true })
+      .andWhere('role.code = :roleCode', {
+        roleCode: 'COUNTY_MENTOR_RH',
+      })
+      .andWhere('role.module = :module', {
+        module: SystemModule.EMONC,
+      })
+      .andWhere('role.isActive = :isActive', {
+        isActive: true,
+      })
       .andWhere('role.scopeType = :scopeType', {
         scopeType: 'ORGANIZATION',
       })
@@ -199,7 +232,9 @@ export class UserOrganizationAssignmentsService {
         level: OrganizationLevel.COUNTY,
       })
       .andWhere('organizationAssignment.endDate IS NULL')
-      .andWhere('organizationAssignment.startDate <= :now', { now })
+      .andWhere('organizationAssignment.startDate <= :now', {
+        now,
+      })
       .getOne();
 
     const actorCountyId =
@@ -212,12 +247,19 @@ export class UserOrganizationAssignmentsService {
     }
 
     const facility = await facilityRepository.findOne({
-      where: { id: dto.facilityId, isActive: true },
-      relations: { subCounty: true },
+      where: {
+        id: dto.facilityId,
+        isActive: true,
+      },
+      relations: {
+        subCounty: true,
+      },
     });
 
     if (!facility || !facility.subCounty) {
-      throw new NotFoundException('Active facility or its sub-county not found');
+      throw new NotFoundException(
+        'Active facility or its sub-county not found',
+      );
     }
 
     if (facility.subCounty.countyId !== actorCountyId) {
@@ -237,12 +279,15 @@ export class UserOrganizationAssignmentsService {
     const userRepository = manager
       ? manager.getRepository(User)
       : this.userRepository;
+
     const assignmentRepository = manager
       ? manager.getRepository(UserOrganizationAssignment)
       : this.assignmentRepository;
 
     const user = await userRepository.findOne({
-      where: { id: dto.userId },
+      where: {
+        id: dto.userId,
+      },
     });
 
     if (!user) {
@@ -251,11 +296,17 @@ export class UserOrganizationAssignmentsService {
 
     const target = this.getOrganizationTarget(dto);
 
-    await this.validateOrganization(target.field, target.id, manager);
+    await this.validateOrganization(
+      target.field,
+      target.id,
+      manager,
+    );
 
     const existingAssignment = await assignmentRepository
       .createQueryBuilder('assignment')
-      .where('assignment.userId = :userId', { userId: dto.userId })
+      .where('assignment.userId = :userId', {
+        userId: dto.userId,
+      })
       .andWhere(`assignment.${target.field} = :organizationId`, {
         organizationId: target.id,
       })
@@ -268,7 +319,9 @@ export class UserOrganizationAssignmentsService {
       );
     }
 
-    const startDate = dto.startDate ? new Date(dto.startDate) : new Date();
+    const startDate = dto.startDate
+      ? new Date(dto.startDate)
+      : new Date();
 
     if (Number.isNaN(startDate.getTime())) {
       throw new BadRequestException('Invalid assignment start date');
@@ -280,7 +333,8 @@ export class UserOrganizationAssignmentsService {
       countyId: target.field === 'countyId' ? target.id : null,
       subCountyId: target.field === 'subCountyId' ? target.id : null,
       facilityId: target.field === 'facilityId' ? target.id : null,
-      communityUnitId: target.field === 'communityUnitId' ? target.id : null,
+      communityUnitId:
+        target.field === 'communityUnitId' ? target.id : null,
       startDate,
       endDate: null,
       assignedBy,
@@ -291,8 +345,9 @@ export class UserOrganizationAssignmentsService {
     } catch (error) {
       if (
         error instanceof QueryFailedError &&
-        (error as QueryFailedError & { driverError?: { code?: string } })
-          .driverError?.code === 'ER_DUP_ENTRY'
+        (error as QueryFailedError & {
+          driverError?: { code?: string };
+        }).driverError?.code === 'ER_DUP_ENTRY'
       ) {
         throw new ConflictException(
           'User already has an active assignment to this organization',
@@ -312,13 +367,19 @@ export class UserOrganizationAssignmentsService {
         facility: true,
         communityUnit: true,
       },
-      order: { createdAt: 'DESC' },
+      order: {
+        createdAt: 'DESC',
+      },
     });
   }
 
-  async findByUser(userId: string): Promise<UserOrganizationAssignment[]> {
+  async findByUser(
+    userId: string,
+  ): Promise<UserOrganizationAssignment[]> {
     const user = await this.userRepository.findOne({
-      where: { id: userId },
+      where: {
+        id: userId,
+      },
     });
 
     if (!user) {
@@ -326,20 +387,26 @@ export class UserOrganizationAssignmentsService {
     }
 
     return this.assignmentRepository.find({
-      where: { userId },
+      where: {
+        userId,
+      },
       relations: {
         county: true,
         subCounty: true,
         facility: true,
         communityUnit: true,
       },
-      order: { createdAt: 'DESC' },
+      order: {
+        createdAt: 'DESC',
+      },
     });
   }
 
   async findOne(id: string): Promise<UserOrganizationAssignment> {
     const assignment = await this.assignmentRepository.findOne({
-      where: { id },
+      where: {
+        id,
+      },
       relations: {
         user: true,
         county: true,
@@ -356,14 +423,19 @@ export class UserOrganizationAssignmentsService {
     return assignment;
   }
 
-  async end(id: string, endDate?: string): Promise<UserOrganizationAssignment> {
+  async end(
+    id: string,
+    endDate?: string,
+  ): Promise<UserOrganizationAssignment> {
     const assignment = await this.findOne(id);
 
     if (assignment.endDate) {
       throw new ConflictException('This assignment has already ended');
     }
 
-    const effectiveEndDate = endDate ? new Date(endDate) : new Date();
+    const effectiveEndDate = endDate
+      ? new Date(endDate)
+      : new Date();
 
     if (Number.isNaN(effectiveEndDate.getTime())) {
       throw new BadRequestException('Invalid assignment end date');

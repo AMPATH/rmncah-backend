@@ -1,44 +1,9 @@
+import { IsNotEmpty, IsUUID } from 'class-validator';
 
-import {
-  IsEmail,
-  IsEnum,
-  IsNotEmpty,
-  IsOptional,
-  IsString,
-  IsUUID,
-  MaxLength,
-} from 'class-validator';
-import { OrganizationLevel } from '../../../shared/users/enum/users.enum.js';
+import { CreateUserDto } from '../../../shared/users/dto/create-user.dto.js';
 
-//import { OrganizationLevel } from '../../../shared/users/enum/users.enum.js';
-
-
-
-export class CreateMentorDto {
-  @IsString()
+export class CreateMentorDto extends CreateUserDto {
+  @IsUUID('4')
   @IsNotEmpty()
-  @MaxLength(100)
-  firstName: string;
-
-  @IsString()
-  @IsNotEmpty()
-  @MaxLength(100)
-  lastName: string;
-
-  @IsEmail()
-  @IsNotEmpty()
-  @MaxLength(150)
-  email: string;
-
-  @IsOptional()
-  @IsString()
-  @MaxLength(20)
-  phoneNumber?: string;
-
-  @IsOptional()
-  @IsUUID()
-  cadreId?: string;
-
-  @IsEnum(OrganizationLevel)
-  level: OrganizationLevel;
+  facilityId: string;
 }

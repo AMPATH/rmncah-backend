@@ -5,6 +5,8 @@ import dataSource from '../data-source.js';
 import { SystemModule } from '../../shared/rbac/enum/system-module.enum.js';
 import { OrganizationLevel } from '../../shared/user-organization-assignments/enum/organization-level.enum.js';
 
+
+
 import { Role } from '../../shared/rbac/roles/entities/role.entity.js';
 import { Permission } from '../../shared/rbac/permissions/entities/permission.entity.js';
 import { RolePermission } from '../../shared/rbac/role-permissions/entities/role-permission.entity.js';
@@ -23,6 +25,8 @@ const roles = [
     description:
       'Manages platform configuration, user accounts and system access. Does not automatically grant access to clinical records.',
     module: SystemModule.PLATFORM,
+    scopeType: RoleScopeType.PLATFORM,
+    organizationLevel: null,
   },
   {
     code: 'CHA',
@@ -30,6 +34,8 @@ const roles = [
     description:
       'Reports community incidents and accesses records within assigned community units.',
     module: SystemModule.MPDSR,
+    scopeType: RoleScopeType.ORGANIZATION,
+    organizationLevel: OrganizationLevel.COMMUNITY,
   },
   {
     code: 'FACILITY_REPORTER',
@@ -37,6 +43,8 @@ const roles = [
     description:
       'Reports facility incidents and follows up on submissions within the assigned facility.',
     module: SystemModule.MPDSR,
+    scopeType: RoleScopeType.ORGANIZATION,
+    organizationLevel: OrganizationLevel.FACILITY,
   },
   {
     code: 'FACILITY_CHAIR',
@@ -44,13 +52,8 @@ const roles = [
     description:
       'Coordinates facility reviews and approves or rejects completed recommendations.',
     module: SystemModule.MPDSR,
-  },
-  {
-    code: 'FACILITY_IN_CHARGE',
-    name: 'Facility In-Charge',
-    description:
-      'Coordinates facility-level MPDSR activities and recommendation implementation.',
-    module: SystemModule.MPDSR,
+    scopeType: RoleScopeType.ORGANIZATION,
+    organizationLevel: OrganizationLevel.FACILITY,
   },
   {
     code: 'PCN_COORDINATOR',
@@ -58,6 +61,8 @@ const roles = [
     description:
       'Manages overdue or unaccepted recommendations and handles reassignment for assigned facilities.',
     module: SystemModule.MPDSR,
+    scopeType: RoleScopeType.ROLE_ONLY,
+    organizationLevel: null,
   },
   {
     code: 'SUBCOUNTY_COORDINATOR',
@@ -65,6 +70,8 @@ const roles = [
     description:
       'Monitors MPDSR activities and recommendation implementation within the assigned subcounty.',
     module: SystemModule.MPDSR,
+    scopeType: RoleScopeType.ORGANIZATION,
+    organizationLevel: OrganizationLevel.SUB_COUNTY,
   },
   {
     code: 'COUNTY_SURVEILLANCE_LEAD',
@@ -72,6 +79,8 @@ const roles = [
     description:
       'Provides county-level MPDSR oversight, coordination and reporting.',
     module: SystemModule.MPDSR,
+    scopeType: RoleScopeType.ORGANIZATION,
+    organizationLevel: OrganizationLevel.COUNTY,
   },
   {
     code: 'PROGRAM_LEAD',
@@ -79,6 +88,8 @@ const roles = [
     description:
       'Manages EmONC training modules, learning content and program configuration.',
     module: SystemModule.EMONC,
+    scopeType: RoleScopeType.ORGANIZATION,
+    organizationLevel: OrganizationLevel.COUNTY,
   },
   {
     code: 'COUNTY_MENTOR_RH',
@@ -86,6 +97,8 @@ const roles = [
     description:
       'Coordinates mentors and mentees, manages training accounts and reviews cohort completion within the assigned county.',
     module: SystemModule.EMONC,
+    scopeType: RoleScopeType.ORGANIZATION,
+    organizationLevel: OrganizationLevel.COUNTY,
   },
   {
     code: 'MENTOR',
@@ -93,6 +106,8 @@ const roles = [
     description:
       'Manages assigned cohorts, delivers training and records mentee assessments.',
     module: SystemModule.EMONC,
+    scopeType: RoleScopeType.ORGANIZATION,
+    organizationLevel: OrganizationLevel.FACILITY,
   },
   {
     code: 'MENTEE',
@@ -100,6 +115,8 @@ const roles = [
     description:
       'Accesses learning materials, participates in training and completes assessments.',
     module: SystemModule.EMONC,
+    scopeType: RoleScopeType.ORGANIZATION,
+    organizationLevel: OrganizationLevel.FACILITY,
   },
 ];
 
@@ -773,17 +790,6 @@ const rolePermissionMappings: Record<string, string[]> = {
     'mpdsr.escalation_matrix.read',
   ],
 
-  FACILITY_IN_CHARGE: [
-    'mpdsr.cases.read',
-    'mpdsr.cases.update',
-    'mpdsr.case_reviews.read',
-    'mpdsr.recommendations.read',
-    'mpdsr.recommendations.accept',
-    'mpdsr.recommendations.mark_done',
-    'mpdsr.reports.read',
-    'mpdsr.escalation_matrix.read',
-    'mpdsr.escalation_matrix.manage',
-  ],
 
   PCN_COORDINATOR: [
     'mpdsr.recommendation_escalations.read',
@@ -824,6 +830,7 @@ const rolePermissionMappings: Record<string, string[]> = {
   ],
 
   COUNTY_MENTOR_RH: [
+    'emonc.users.create_mentor_mentee',
     'emonc.modules.read',
     'emonc.users.create_mentor_mentee',
     'emonc.cohorts.read',
@@ -983,42 +990,51 @@ function validateRolePermissionMappings(): void {
 |--------------------------------------------------------------------------
 */
 
+
 async function seedRoles(
   manager: EntityManager,
-): Promise<{ seededRoles: Map<string, Role>; createdRoleCodes: Set<string> }> {
+): Promise<{
+  roles: Map<string, Role>;
+  newlyCreatedRoleIds: Set<string>;
+}> {
   const repository = manager.getRepository(Role);
   const seededRoles = new Map<string, Role>();
-  const createdRoleCodes = new Set<string>();
+  const newlyCreatedRoleIds = new Set<string>();
 
   for (const roleData of roles) {
     let role = await repository.findOne({
       where: { code: roleData.code },
     });
 
-    const definition = {
-      ...roleData,
-      ...roleScopes[roleData.code],
-    };
+    const isNew = !role;
 
     if (role) {
-      // Update role details without overwriting isActive.
-      Object.assign(role, definition);
+      // Preserve administrator-managed module, scope and active state.
+      role.name = roleData.name;
+      role.description = roleData.description;
     } else {
+      // New roles receive their complete definition from the seed.
       role = repository.create({
-        ...definition,
+        ...roleData,
         isActive: true,
       });
-      createdRoleCodes.add(roleData.code);
     }
 
     const savedRole = await repository.save(role);
+
+    if (isNew) {
+      newlyCreatedRoleIds.add(savedRole.id);
+    }
 
     seededRoles.set(savedRole.code, savedRole);
 
     console.log(`Seeded role: ${savedRole.code}`);
   }
 
-  return { seededRoles, createdRoleCodes };
+  return {
+    roles: seededRoles,
+    newlyCreatedRoleIds,
+  };
 }
 
 /*
@@ -1068,30 +1084,34 @@ async function seedPermissions(
 |
 */
 
+
 async function seedRolePermissions(
   manager: EntityManager,
   seededRoles: Map<string, Role>,
   seededPermissions: Map<string, Permission>,
-  createdRoleCodes: Set<string>,
+  newlyCreatedRoleIds: Set<string>,
 ): Promise<void> {
   const repository = manager.getRepository(RolePermission);
 
   for (const [roleCode, permissionCodes] of Object.entries(
     rolePermissionMappings,
   )) {
-    if (!createdRoleCodes.has(roleCode)) {
-      console.log(`Kept administrator-managed permissions for role: ${roleCode}`);
-      continue;
-    }
-
     const role = seededRoles.get(roleCode);
 
     if (!role) {
-      throw new Error(`Role not found while seeding: ${roleCode}`);
+      throw new Error(
+        `Role not found while seeding: ${roleCode}`,
+      );
     }
 
-    // Resolve desired permission IDs.
-    const desiredPermissionIds = new Set<string>();
+    // Only initialize permissions for roles created during this seed run.
+    // Existing role permissions remain administrator-managed.
+    if (!newlyCreatedRoleIds.has(role.id)) {
+      console.log(
+        `Preserved administrator-managed permissions for role: ${roleCode}`,
+      );
+      continue;
+    }
 
     for (const permissionCode of permissionCodes) {
       const permission = seededPermissions.get(permissionCode);
@@ -1102,51 +1122,28 @@ async function seedRolePermissions(
         );
       }
 
-      desiredPermissionIds.add(permission.id);
-    }
+      const existing = await repository.findOne({
+        where: {
+          roleId: role.id,
+          permissionId: permission.id,
+        },
+      });
 
-    // Load current mappings for this role.
-    const existingAssignments = await repository.find({
-      where: { roleId: role.id },
-    });
-
-    // Find mappings that are no longer defined in the seed.
-    const obsoleteAssignments = existingAssignments.filter(
-      (assignment) => !desiredPermissionIds.has(assignment.permissionId),
-    );
-
-    if (obsoleteAssignments.length > 0) {
-      await repository.remove(obsoleteAssignments);
-
-      console.log(
-        `Removed ${obsoleteAssignments.length} obsolete mapping(s) from ${roleCode}.`,
-      );
-    }
-
-    // Keep only existing mappings that are still desired.
-    const existingPermissionIds = new Set(
-      existingAssignments
-        .filter((assignment) =>
-          desiredPermissionIds.has(assignment.permissionId),
-        )
-        .map((assignment) => assignment.permissionId),
-    );
-
-    // Insert missing mappings.
-    for (const permissionId of desiredPermissionIds) {
-      if (existingPermissionIds.has(permissionId)) {
+      if (existing) {
         continue;
       }
 
-      const assignment = repository.create({
-        roleId: role.id,
-        permissionId,
-      });
-
-      await repository.save(assignment);
+      await repository.save(
+        repository.create({
+          roleId: role.id,
+          permissionId: permission.id,
+        }),
+      );
     }
 
-    console.log(`Synchronized permissions for role: ${roleCode}`);
+    console.log(
+      `Applied initial permissions for new role: ${roleCode}`,
+    );
   }
 }
 
@@ -1155,6 +1152,7 @@ async function seedRolePermissions(
 | MAIN SEED FUNCTION
 |--------------------------------------------------------------------------
 */
+
 
 async function seedRbac(): Promise<void> {
   try {
@@ -1166,15 +1164,15 @@ async function seedRbac(): Promise<void> {
     await dataSource.transaction(async (manager: EntityManager) => {
       console.log('Starting RBAC seeding...');
 
-      const { seededRoles, createdRoleCodes } = await seedRoles(manager);
+      const roleSeedResult = await seedRoles(manager);
 
       const seededPermissions = await seedPermissions(manager);
 
       await seedRolePermissions(
         manager,
-        seededRoles,
+        roleSeedResult.roles,
         seededPermissions,
-        createdRoleCodes,
+        roleSeedResult.newlyCreatedRoleIds,
       );
 
       console.log('RBAC seeding completed successfully.');

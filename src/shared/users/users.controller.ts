@@ -13,6 +13,7 @@ import {
   Headers,
   UseGuards,
 } from '@nestjs/common';
+
 import {
   ApiBearerAuth,
   ApiBadRequestResponse,
@@ -74,7 +75,8 @@ export class UsersController {
   })
   @ApiConflictResponse({
     type: ApiErrorResponseDto,
-    description: 'A user with the supplied email or phone number already exists.',
+    description:
+      'A user with the supplied email or phone number already exists.',
   })
   create(
     @Body() createUserDto: CreateUserDto,
@@ -87,7 +89,8 @@ export class UsersController {
   @ApiHeader({
     name: 'x-organization-assignment-id',
     required: true,
-    description: 'UUID of the County Mentor RH\'s active county organizational assignment.',
+    description:
+      "UUID of the County Mentor RH's active county organizational assignment.",
   })
   @Post('emonc-mentor-mentees')
   @RequirePermissions(
@@ -97,7 +100,7 @@ export class UsersController {
   @ApiOperation({
     summary: 'Onboard an EmONC mentor or mentee',
     description:
-      'Creates a pending shared user account, assigns the selected facility and MENTOR or MENTEE role within the County Mentor RH\'s authorised county, then sends an invitation after all database changes commit.',
+      "Creates a pending shared user account, assigns the selected facility and MENTOR or MENTEE role within the County Mentor RH's authorised county, then sends an invitation after all database changes commit.",
   })
   @ApiStandardSuccessResponse(UserResponseDto, {
     status: 201,
@@ -213,7 +216,8 @@ export class UsersController {
   })
   @ApiConflictResponse({
     type: ApiErrorResponseDto,
-    description: 'The updated email or phone number conflicts with another user.',
+    description:
+      'The updated email or phone number conflicts with another user.',
   })
   update(
     @Param('id', ParseUUIDPipe) id: string,
@@ -258,7 +262,8 @@ export class UsersController {
   })
   @ApiConflictResponse({
     type: ApiErrorResponseDto,
-    description: 'The user account is already deactivated or cannot be deactivated.',
+    description:
+      'The user account is already deactivated or cannot be deactivated.',
   })
   deactivate(
     @Param('id', ParseUUIDPipe) id: string,

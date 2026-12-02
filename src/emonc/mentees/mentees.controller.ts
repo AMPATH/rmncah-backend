@@ -1,33 +1,24 @@
 
 import {
+  Body,
   Controller,
   Get,
-  Post,
-  Body,
+  Headers,
   Param,
-  Query,
-  Req,
-  UseGuards,
   ParseUUIDPipe,
+  Post,
+  Query,
+  UseGuards,
 } from '@nestjs/common';
 
-import { Request } from 'express';
-
 import { MenteesService } from './mentees.service.js';
-
 import { CreateMenteeDto } from './dto/create-mentee.dto.js';
 
-import { AccountStatus } from '../../shared/users/enum/users.enum.js';
-
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard.js';
+import { CurrentUser } from '../../auth/decorators/current-user.decorator.js';
+import type { AuthenticatedUser } from '../../auth/interfaces/authenticated-user.interface.js';
 
-interface AuthenticatedRequest extends Request {
-  user: {
-    userId: string;
-    email: string;
-    role?: string;
-  };
-}
+import { AccountStatus } from '../../shared/users/enum/users.enum.js';
 
 @Controller('emonc/mentees')
 @UseGuards(JwtAuthGuard)
@@ -37,26 +28,26 @@ export class MenteesController {
   ) {}
 
   /**
-   * Create a mentee account.
-   * POST /emonc/mentees
+   * County Mentor RH creates a Mentee account.
    */
   @Post()
-  async create(
+  create(
     @Body() createMenteeDto: CreateMenteeDto,
-    @Req() req: AuthenticatedRequest,
+    @CurrentUser() user: AuthenticatedUser,
+    @Headers('x-organization-assignment-id') assignmentId: string,
   ) {
     return this.menteesService.create(
       createMenteeDto,
-      req.user.userId,
+      user.id,
+      assignmentId,
     );
   }
 
   /**
    * Get all mentees.
-   * GET /emonc/mentees
    */
   @Get()
-  async findAll(
+  findAll(
     @Query('search') search?: string,
     @Query('status') status?: AccountStatus,
     @Query('page') page?: string,
@@ -72,43 +63,36 @@ export class MenteesController {
 
   /**
    * Get mentee statistics.
-   * GET /emonc/mentees/statistics
    */
   @Get('statistics')
-  async getStatistics() {
+  getStatistics() {
     return this.menteesService.getStatistics();
   }
 
   /**
-   * Get eligible mentees.
-   * GET /emonc/mentees/eligible
+   * Get eligible active mentees.
    */
   @Get('eligible')
-  async findEligible() {
+  findEligible() {
     return this.menteesService.findEligible();
   }
 
   /**
    * Get the logged-in mentee's dashboard.
-   * GET /emonc/mentees/me/dashboard
    */
   @Get('me/dashboard')
-  async getMyDashboard(
-    @Req() req: AuthenticatedRequest,
+  getMyDashboard(
+    @CurrentUser() user: AuthenticatedUser,
   ) {
-    return this.menteesService.getMyDashboard(
-      req.user.userId,
-    );
+    return this.menteesService.getMyDashboard(user.id);
   }
 
   /**
    * Get one mentee by ID.
-   * GET /emonc/mentees/:id
    */
   @Get(':id')
-  async findOne(
-    @Param('id', new ParseUUIDPipe({ version: '4' }))
-    id: string,
+  findOne(
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
   ) {
     return this.menteesService.findOne(id);
   }

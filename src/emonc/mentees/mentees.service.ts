@@ -1,29 +1,40 @@
 
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  Injectable,
+  ForbiddenException,
+  NotFoundException,
+} from '@nestjs/common';
+
 import { InjectRepository } from '@nestjs/typeorm';
 
 import {
   Repository,
   SelectQueryBuilder,
   Brackets,
+  DataSource,
 } from 'typeorm';
 
 import { User } from '../../shared/users/entities/user.entity.js';
-import { UsersService } from '../../shared/users/users.service.js';
+
 import { AccountStatus } from '../../shared/users/enum/users.enum.js';
 
 import { OrganizationLevel } from '../../shared/user-organization-assignments/enum/organization-level.enum.js';
-import { UserOrganizationAssignmentsService } from '../../shared/user-organization-assignments/user-organization-assignments.service.js';
 
-import { UserRoleAssignmentsService } from '../../shared/rbac/user-role-assignments/user-role-assignments.service.js';
-import { RolesService } from '../../shared/rbac/roles/roles.service.js';
+import { UserOrganizationAssignment } from '../../shared/user-organization-assignments/entities/user-organization-assignment.entity.js';
 
 import { UserRoleAssignment } from '../../shared/rbac/user-role-assignments/entities/user-role-assignment.entity.js';
+
 import { Role } from '../../shared/rbac/roles/entities/role.entity.js';
+
 import { SystemModule } from '../../shared/rbac/enum/system-module.enum.js';
 
-import { InvitationsService } from '../mentors/invitations/invitations.service.js';
+import { Facility } from '../../facilities/entities/facility.entity.js';
+
 import { CreateMenteeDto } from './dto/create-mentee.dto.js';
+
+import { UsersService } from '../../shared/users/users.service.js';
+
+import { InvitationsService } from '../../shared/invitations/invitations.service.js';
 
 @Injectable()
 export class MenteesService {
@@ -33,85 +44,197 @@ export class MenteesService {
 
     private readonly usersService: UsersService,
 
-    private readonly organizationAssignmentsService:
-      UserOrganizationAssignmentsService,
-
-    private readonly userRoleAssignmentsService:
-      UserRoleAssignmentsService,
-
-    private readonly rolesService: RolesService,
-
     private readonly invitationsService: InvitationsService,
+
+    private readonly dataSource: DataSource,
   ) {}
 
   /**
    * Create a mentee account.
    *
-   * Flow:
-   * 1. Create pending user account.
-   * 2. Assign user to a facility.
-   * 3. Find the active EMONC MENTEE role.
-   * 4. Assign the MENTEE role.
-   * 5. Send account invitation.
+   * Workflow:
+   * 1. Validate the County Mentor RH actor.
+   * 2. Validate the selected facility belongs to the actor's county.
+   * 3. Create the pending Mentee account.
+   * 4. Create the facility organization assignment.
+   * 5. Assign the EMONC MENTEE role.
+   * 6. Send the shared invitation after transaction commits.
+   *
+   * Cohort membership is handled separately by Mentors.
    */
-  async create(dto: CreateMenteeDto, createdBy: string) {
-    // 1. Create the mentee user account.
-    const mentee = await this.usersService.create(
-      {
-        firstName: dto.firstName,
-        lastName: dto.lastName,
-        email: dto.email,
-        phoneNumber: dto.phoneNumber,
-        cadreId: dto.cadreId,
-      },
-      createdBy,
-    );
-
-    // 2. Assign the mentee to the selected facility.
-    const organizationAssignment =
-      await this.organizationAssignmentsService.create(
-        {
-          userId: mentee.id,
-          level: OrganizationLevel.FACILITY,
-          facilityId: dto.facilityId,
-        },
-        createdBy,
-      );
-
-    // 3. Find the active EMONC MENTEE role.
-    const menteeRole = await this.rolesService.findByCode('MENTEE');
-
-    if (
-      !menteeRole ||
-      menteeRole.module !== SystemModule.EMONC ||
-      !menteeRole.isActive
-    ) {
-      throw new NotFoundException(
-        'Active EMONC MENTEE role not found',
+  async create(
+    dto: CreateMenteeDto,
+    createdBy: string,
+    actorOrganizationAssignmentId: string,
+  ) {
+    if (!actorOrganizationAssignmentId) {
+      throw new ForbiddenException(
+        'An organization assignment ID is required',
       );
     }
 
-    // 4. Assign the MENTEE role to the facility assignment.
-    await this.userRoleAssignmentsService.assignRole(
-      {
-        userId: mentee.id,
-        roleId: menteeRole.id,
-        organizationAssignmentId: organizationAssignment.id,
-      },
+    const result = await this.dataSource.transaction(async (manager) => {
+      const now = new Date();
+
+      // 1. Validate the County Mentor RH actor and county assignment.
+      const actorRoleAssignment = await manager
+        .getRepository(UserRoleAssignment)
+        .createQueryBuilder('roleAssignment')
+        .innerJoinAndSelect('roleAssignment.role', 'role')
+        .innerJoin('roleAssignment.user', 'actorUser')
+        .innerJoinAndSelect(
+          'roleAssignment.organizationAssignment',
+          'organizationAssignment',
+        )
+        .where('roleAssignment.userId = :createdBy', { createdBy })
+        .andWhere('actorUser.status = :status', {
+          status: AccountStatus.ACTIVE,
+        })
+        .andWhere('role.code = :roleCode', {
+          roleCode: 'COUNTY_MENTOR_RH',
+        })
+        .andWhere('role.module = :module', {
+          module: SystemModule.EMONC,
+        })
+        .andWhere('role.isActive = :isActive', {
+          isActive: true,
+        })
+        .andWhere(
+          'roleAssignment.organizationAssignmentId = :assignmentId',
+          { assignmentId: actorOrganizationAssignmentId },
+        )
+        .andWhere('roleAssignment.revokedAt IS NULL')
+        .andWhere(
+          '(roleAssignment.expiresAt IS NULL OR roleAssignment.expiresAt > :now)',
+          { now },
+        )
+        .andWhere('organizationAssignment.userId = :createdBy', {
+          createdBy,
+        })
+        .andWhere('organizationAssignment.level = :level', {
+          level: OrganizationLevel.COUNTY,
+        })
+        .andWhere('organizationAssignment.endDate IS NULL')
+        .andWhere('organizationAssignment.startDate <= :now', {
+          now,
+        })
+        .getOne();
+
+      const actorCountyId =
+        actorRoleAssignment?.organizationAssignment?.countyId;
+
+      if (!actorCountyId) {
+        throw new ForbiddenException(
+          'An active County Mentor RH county assignment is required',
+        );
+      }
+
+      // 2. Validate the selected facility.
+      const facility = await manager.getRepository(Facility).findOne({
+        where: {
+          id: dto.facilityId,
+          isActive: true,
+        },
+        relations: {
+          subCounty: true,
+        },
+      });
+
+      if (!facility || !facility.subCounty) {
+        throw new NotFoundException(
+          'Active facility or its sub-county not found',
+        );
+      }
+
+      if (facility.subCounty.countyId !== actorCountyId) {
+        throw new ForbiddenException(
+          'You may assign mentees only to facilities within your assigned county',
+        );
+      }
+
+      // 3. Find the active EMONC MENTEE role.
+      const menteeRole = await manager.getRepository(Role).findOne({
+        where: {
+          code: 'MENTEE',
+          module: SystemModule.EMONC,
+          isActive: true,
+        },
+      });
+
+      if (!menteeRole) {
+        throw new NotFoundException(
+          'Active EMONC MENTEE role not found',
+        );
+      }
+
+      // 4. Create the pending Mentee account inside the transaction.
+      // Passing manager prevents UsersService from sending the invitation
+      // before the transaction has committed.
+      const mentee = await this.usersService.create(
+        {
+          firstName: dto.firstName,
+          lastName: dto.lastName,
+          email: dto.email,
+          phoneNumber: dto.phoneNumber,
+          cadreId: dto.cadreId,
+        },
+        createdBy,
+        manager,
+      );
+
+      // 5. Create the facility organization assignment.
+      const organizationAssignment = manager
+        .getRepository(UserOrganizationAssignment)
+        .create({
+          userId: mentee.id,
+          level: OrganizationLevel.FACILITY,
+          facilityId: facility.id,
+          countyId: null,
+          subCountyId: null,
+          communityUnitId: null,
+          startDate: now,
+          endDate: null,
+          assignedBy: createdBy,
+        });
+
+      const savedOrganizationAssignment = await manager
+        .getRepository(UserOrganizationAssignment)
+        .save(organizationAssignment);
+
+      // 6. Assign the MENTEE role at facility scope.
+      const roleAssignment = manager
+        .getRepository(UserRoleAssignment)
+        .create({
+          userId: mentee.id,
+          roleId: menteeRole.id,
+          organizationAssignmentId: savedOrganizationAssignment.id,
+          assignedBy: createdBy,
+          assignedAt: now,
+          expiresAt: null,
+          revokedAt: null,
+          revokedBy: null,
+        });
+
+      await manager
+        .getRepository(UserRoleAssignment)
+        .save(roleAssignment);
+
+      return {
+        mentee,
+        organizationAssignment: savedOrganizationAssignment,
+      };
+    });
+
+    // 7. Send the shared invitation only after the transaction commits.
+    await this.invitationsService.issueInvitation(
+      result.mentee.id,
       createdBy,
     );
 
-    // 5. Send account invitation.
-    const invitation =
-      await this.invitationsService.createInvitation(mentee.id);
-
     return {
       message: 'Mentee created and invitation sent successfully',
-      mentee,
-      invitation: {
-        id: invitation.invitationId,
-        expiresAt: invitation.expiresAt,
-      },
+      mentee: result.mentee,
+      organizationAssignment: result.organizationAssignment,
     };
   }
 
@@ -185,7 +308,7 @@ export class MenteesService {
   }
 
   /**
-   * 1. Get all mentees with filtering and pagination.
+   * Get all mentees with filtering and pagination.
    */
   async findAll(query: {
     search?: string;
@@ -242,7 +365,7 @@ export class MenteesService {
   }
 
   /**
-   * 2. Get one mentee by ID.
+   * Get one mentee by ID.
    */
   async findOne(id: string) {
     const mentee = await this.createMenteeQuery()
@@ -259,7 +382,7 @@ export class MenteesService {
   }
 
   /**
-   * 3. Get eligible active mentees.
+   * Get eligible active mentees.
    */
   async findEligible() {
     return this.createMenteeQuery()
@@ -272,7 +395,7 @@ export class MenteesService {
   }
 
   /**
-   * 4. Get mentee statistics.
+   * Get mentee statistics.
    */
   async getStatistics() {
     const results = await this.createMenteeQuery()
@@ -317,7 +440,7 @@ export class MenteesService {
   }
 
   /**
-   * 5. Get the logged-in mentee's personal dashboard.
+   * Get the logged-in mentee's personal dashboard.
    */
   async getMyDashboard(userId: string) {
     const mentee = await this.createMenteeQuery()
@@ -346,9 +469,7 @@ export class MenteesService {
         fullName: `${mentee.firstName} ${mentee.lastName}`,
         email: mentee.email,
         phoneNumber: mentee.phoneNumber,
-        //level: organization?.level,
         facilityId: organization?.facilityId,
-        //level: mentee.organizationAssignments,
         status: mentee.status,
         cadreId: mentee.cadreId,
         joinedAt: mentee.createdAt,

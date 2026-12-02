@@ -122,10 +122,18 @@ export class InvitationsService {
           <p>
             <a href="${invitationUrl}">Accept invitation</a>
           </p>
+          <p>
+  If the button does not work, copy this invitation link:
+</p>
+
+<p style="word-break: break-all;">
+  ${this.escapeHtml(invitationUrl)}
+</p>
           <p>This invitation expires in 24 hours.</p>
           <p>
             If you were not expecting this invitation, you can ignore this email.
           </p>
+
         `,
       });
     } catch (error) {
