@@ -11,6 +11,8 @@ import {
 import type { Relation } from 'typeorm';
 
 import { SystemModule } from '../../enum/system-module.enum.js';
+import { RoleScopeType } from '../../enum/role-scope-type.enum.js';
+import { OrganizationLevel } from '../../../user-organization-assignments/enum/organization-level.enum.js';
 import { RolePermission } from '../../role-permissions/entities/role-permission.entity.js';
 import { UserRoleAssignment } from '../../user-role-assignments/entities/user-role-assignment.entity.js';
 
@@ -34,6 +36,19 @@ export class Role {
     enum: SystemModule,
   })
   module: SystemModule;
+
+  @Column({
+    type: 'enum',
+    enum: RoleScopeType,
+  })
+  scopeType: RoleScopeType;
+
+  @Column({
+    type: 'enum',
+    enum: OrganizationLevel,
+    nullable: true,
+  })
+  organizationLevel: OrganizationLevel | null;
 
   @Column({ type: 'boolean', default: true })
   isActive: boolean;
