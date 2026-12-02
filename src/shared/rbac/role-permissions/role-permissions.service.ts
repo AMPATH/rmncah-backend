@@ -12,6 +12,8 @@ import { Role } from '../roles/entities/role.entity.js';
 import { Permission } from '../permissions/entities/permission.entity.js';
 
 import { AssignPermissionsDto } from './dto/assign-permissions.dto.js';
+import { ReplacePermissionsDto } from './dto/replace-permissions.dto.js';
+import { RbacAuditService } from '../audit/rbac-audit.service.js';
 
 @Injectable()
 export class RolePermissionsService {
@@ -24,6 +26,8 @@ export class RolePermissionsService {
 
     @InjectRepository(Permission)
     private readonly permissionRepository: Repository<Permission>,
+
+    private readonly audit: RbacAuditService,
   ) {}
 
   /**
@@ -53,16 +57,8 @@ export class RolePermissionsService {
   async assignPermissions(
     roleId: string,
     dto: AssignPermissionsDto,
+    actorUserId: string | null = null,
   ): Promise<RolePermission[]> {
-    const role = await this.roleRepository.findOne({
-      where: { id: roleId },
-    });
-
-    if (!role) {
-      throw new NotFoundException('Role not found.');
-    }
-
-    // Remove duplicate IDs supplied in the request.
     const permissionIds = [...new Set(dto.permissionIds)];
 
     if (permissionIds.length === 0) {
@@ -71,78 +67,181 @@ export class RolePermissionsService {
       );
     }
 
-    // Retrieve all requested permissions.
-    const permissions = await this.permissionRepository.find({
-      where: { id: In(permissionIds) },
-    });
+    await this.rolePermissionRepository.manager.transaction(async (manager) => {
+      const role = await manager.getRepository(Role).findOne({
+        where: { id: roleId },
+      });
 
-    // Ensure every requested permission exists.
-    if (permissions.length !== permissionIds.length) {
-      throw new NotFoundException('One or more permissions were not found.');
-    }
+      if (!role) {
+        throw new NotFoundException('Role not found.');
+      }
 
-    // Prevent assigning permissions from another module.
-    const incompatiblePermissions = permissions.filter(
-      (permission) => permission.module !== role.module,
-    );
+      const permissions = await manager.getRepository(Permission).find({
+        where: { id: In(permissionIds) },
+      });
 
-    if (incompatiblePermissions.length > 0) {
-      throw new BadRequestException(
-        `Role "${role.code}" belongs to the ${role.module} module and cannot receive permissions from another module.`,
-      );
-    }
+      if (permissions.length !== permissionIds.length) {
+        throw new NotFoundException('One or more permissions were not found.');
+      }
 
-    // Find assignments that already exist.
-    const existingAssignments = await this.rolePermissionRepository.find({
-      where: {
-        roleId,
-        permissionId: In(permissionIds),
-      },
-    });
+      if (permissions.some((permission) => permission.module !== role.module)) {
+        throw new BadRequestException(
+          `Role "${role.code}" belongs to the ${role.module} module and cannot receive permissions from another module.`,
+        );
+      }
 
-    const existingPermissionIds = new Set(
-      existingAssignments.map((assignment) => assignment.permissionId),
-    );
+      const links = manager.getRepository(RolePermission);
+      const existing = await links.find({
+        where: { roleId, permissionId: In(permissionIds) },
+      });
 
-    // Create only missing assignments.
-    const newAssignments = permissionIds
-      .filter((permissionId) => !existingPermissionIds.has(permissionId))
-      .map((permissionId) =>
-        this.rolePermissionRepository.create({
-          roleId,
-          permissionId,
-        }),
+      const existingIds = new Set(
+        existing.map((item) => item.permissionId),
       );
 
-    if (newAssignments.length > 0) {
-      await this.rolePermissionRepository.save(newAssignments);
-    }
+      const added = permissionIds.filter((id) => !existingIds.has(id));
+
+      if (added.length > 0) {
+        await links.save(
+          added.map((permissionId) =>
+            links.create({ roleId, permissionId }),
+          ),
+        );
+
+        await this.audit.record(
+          {
+            actorUserId,
+            action: 'PERMISSIONS_GRANTED',
+            entityType: 'ROLE',
+            entityId: roleId,
+            details: { permissionIds: added },
+          },
+          manager,
+        );
+      }
+    });
 
     return this.findRolePermissions(roleId);
   }
 
   /**
-   * Remove a permission assignment without deleting
-   * the permission or role itself.
+   * Replace a role's permissions with exactly the supplied set.
+   * Grants and revocations, together with the audit entry, are transactional.
    */
-  async removePermission(roleId: string, permissionId: string): Promise<void> {
-    const role = await this.roleRepository.findOne({
-      where: { id: roleId },
-    });
+  async replacePermissions(
+    roleId: string,
+    dto: ReplacePermissionsDto,
+    actorUserId: string | null = null,
+  ): Promise<RolePermission[]> {
+    const permissionIds = [...new Set(dto.permissionIds)];
 
-    if (!role) {
-      throw new NotFoundException('Role not found.');
-    }
+    await this.rolePermissionRepository.manager.transaction(async (manager) => {
+      const role = await manager.getRepository(Role).findOne({
+        where: { id: roleId },
+      });
 
-    const result = await this.rolePermissionRepository.delete({
-      roleId,
-      permissionId,
-    });
+      if (!role) {
+        throw new NotFoundException('Role not found.');
+      }
 
-    if (result.affected === 0) {
-      throw new NotFoundException(
-        'Permission assignment not found for this role.',
+      const permissions = permissionIds.length
+        ? await manager.getRepository(Permission).find({
+            where: { id: In(permissionIds) },
+          })
+        : [];
+
+      if (permissions.length !== permissionIds.length) {
+        throw new NotFoundException('One or more permissions were not found.');
+      }
+
+      if (permissions.some((permission) => permission.module !== role.module)) {
+        throw new BadRequestException(
+          `Role "${role.code}" belongs to the ${role.module} module and cannot receive permissions from another module.`,
+        );
+      }
+
+      const links = manager.getRepository(RolePermission);
+      const existing = await links.find({ where: { roleId } });
+
+      const wantedIds = new Set(permissionIds);
+      const existingIds = new Set(
+        existing.map((item) => item.permissionId),
       );
-    }
+
+      const removed = existing.filter(
+        (item) => !wantedIds.has(item.permissionId),
+      );
+      const added = permissionIds.filter((id) => !existingIds.has(id));
+
+      if (removed.length > 0) {
+        await links.remove(removed);
+      }
+
+      if (added.length > 0) {
+        await links.save(
+          added.map((permissionId) =>
+            links.create({ roleId, permissionId }),
+          ),
+        );
+      }
+
+      if (removed.length > 0 || added.length > 0) {
+        await this.audit.record(
+          {
+            actorUserId,
+            action: 'PERMISSIONS_REPLACED',
+            entityType: 'ROLE',
+            entityId: roleId,
+            details: {
+              granted: added,
+              revoked: removed.map((item) => item.permissionId),
+            },
+          },
+          manager,
+        );
+      }
+    });
+
+    return this.findRolePermissions(roleId);
   }
+
+  /**
+   * Remove a permission assignment without deleting the permission or role.
+   */
+  async removePermission(
+    roleId: string,
+    permissionId: string,
+    actorUserId: string | null = null,
+  ): Promise<void> {
+    await this.rolePermissionRepository.manager.transaction(async (manager) => {
+      const role = await manager.getRepository(Role).findOne({
+        where: { id: roleId },
+      });
+
+      if (!role) {
+        throw new NotFoundException('Role not found.');
+      }
+
+      const links = manager.getRepository(RolePermission);
+      const result = await links.delete({ roleId, permissionId });
+
+      if (result.affected === 0) {
+        throw new NotFoundException(
+          'Permission assignment not found for this role.',
+        );
+      }
+
+      await this.audit.record(
+        {
+          actorUserId,
+          action: 'PERMISSIONS_REVOKED',
+          entityType: 'ROLE',
+          entityId: roleId,
+          details: { permissionIds: [permissionId] },
+        },
+        manager,
+      );
+    });
+  }
+
 }

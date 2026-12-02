@@ -178,6 +178,10 @@ export class CaseRecommendationAssignment {
   })
   status: RecommendationAssignmentStatus;
 
+  // Times the work was redone with a new date after going overdue.
+  @Column({ type: 'int', default: 0 })
+  redoCount: number;
+
   @Column({ type: 'varchar', length: 36, nullable: true })
   previousAssignmentId: string | null;
 

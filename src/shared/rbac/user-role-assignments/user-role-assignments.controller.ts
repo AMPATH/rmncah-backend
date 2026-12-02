@@ -69,8 +69,7 @@ export class UserRoleAssignmentsController {
   @ApiHeader({
     name: 'x-organization-assignment-id',
     required: true,
-    description:
-      "UUID of the County Mentor RH's active county organizational assignment.",
+    description: 'UUID of the County Mentor RH\'s active county organizational assignment.',
   })
   @Post('emonc')
   @RequirePermissions(

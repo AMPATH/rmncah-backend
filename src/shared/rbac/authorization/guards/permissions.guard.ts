@@ -7,7 +7,10 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 
-import { AuthorizationService } from '../authorization.service.js';
+import {
+  AuthorizationService,
+  SCOPE_INDEPENDENT_MPDSR_PERMISSIONS,
+} from '../authorization.service.js';
 import {
   REQUIRED_PERMISSIONS_KEY,
   RequiredPermissionsMetadata,
@@ -24,11 +27,7 @@ interface AuthenticatedRequest {
   };
 }
 
-const SCOPE_INDEPENDENT_MPDSR_PERMISSIONS = new Set([
-  'mpdsr.recommendation_escalations.read',
-  'mpdsr.recommendation_escalations.claim',
-  'mpdsr.recommendations.reassign',
-]);
+
 
 @Injectable()
 export class PermissionsGuard implements CanActivate {
@@ -72,7 +71,7 @@ export class PermissionsGuard implements CanActivate {
       module === 'MPDSR' &&
       permissions.length > 0 &&
       permissions.every((permission) =>
-        SCOPE_INDEPENDENT_MPDSR_PERMISSIONS.has(permission),
+        SCOPE_INDEPENDENT_MPDSR_PERMISSIONS.includes(permission),
       );
 
     if (

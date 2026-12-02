@@ -3,8 +3,9 @@ import type { EntityManager } from 'typeorm';
 import dataSource from '../data-source.js';
 
 import { SystemModule } from '../../shared/rbac/enum/system-module.enum.js';
-
 import { OrganizationLevel } from '../../shared/user-organization-assignments/enum/organization-level.enum.js';
+
+
 
 import { Role } from '../../shared/rbac/roles/entities/role.entity.js';
 import { Permission } from '../../shared/rbac/permissions/entities/permission.entity.js';
@@ -120,6 +121,29 @@ const roles = [
 ];
 
 /*
+| Where each seeded role operates. All roles are managed through the
+| RBAC administration interface after their initial creation.
+*/
+
+const roleScopes: Record<
+  string,
+  { scopeType: RoleScopeType; organizationLevel: OrganizationLevel | null }
+> = {
+  SYSTEM_ADMIN: { scopeType: RoleScopeType.PLATFORM, organizationLevel: null },
+  CHA: { scopeType: RoleScopeType.ORGANIZATION, organizationLevel: OrganizationLevel.COMMUNITY },
+  FACILITY_REPORTER: { scopeType: RoleScopeType.ORGANIZATION, organizationLevel: OrganizationLevel.FACILITY },
+  FACILITY_CHAIR: { scopeType: RoleScopeType.ORGANIZATION, organizationLevel: OrganizationLevel.FACILITY },
+  FACILITY_IN_CHARGE: { scopeType: RoleScopeType.ORGANIZATION, organizationLevel: OrganizationLevel.FACILITY },
+  PCN_COORDINATOR: { scopeType: RoleScopeType.ROLE_ONLY, organizationLevel: null },
+  SUBCOUNTY_COORDINATOR: { scopeType: RoleScopeType.ORGANIZATION, organizationLevel: OrganizationLevel.SUB_COUNTY },
+  COUNTY_SURVEILLANCE_LEAD: { scopeType: RoleScopeType.ORGANIZATION, organizationLevel: OrganizationLevel.COUNTY },
+  PROGRAM_LEAD: { scopeType: RoleScopeType.ORGANIZATION, organizationLevel: OrganizationLevel.COUNTY },
+  COUNTY_MENTOR_RH: { scopeType: RoleScopeType.ORGANIZATION, organizationLevel: OrganizationLevel.COUNTY },
+  MENTOR: { scopeType: RoleScopeType.ORGANIZATION, organizationLevel: OrganizationLevel.FACILITY },
+  MENTEE: { scopeType: RoleScopeType.ORGANIZATION, organizationLevel: OrganizationLevel.FACILITY },
+};
+
+/*
 |--------------------------------------------------------------------------
 | PERMISSION DEFINITIONS
 |--------------------------------------------------------------------------
@@ -224,6 +248,13 @@ const permissions = [
     name: 'View Unassigned Recommendation Escalations',
     description:
       'Monitor unassigned recommendation escalations without access to clinical case details.',
+    module: SystemModule.PLATFORM,
+  },
+  {
+    code: 'platform.audit_logs.read',
+    name: 'Read RBAC Audit Logs',
+    description:
+      'View audit history for roles, permissions and user role assignments.',
     module: SystemModule.PLATFORM,
   },
 
@@ -712,6 +743,7 @@ const rolePermissionMappings: Record<string, string[]> = {
     'platform.organization_assignments.update',
     'platform.organization_assignments.revoke',
     'platform.recommendation_escalations.read',
+    'platform.audit_logs.read',
   ],
 
   /*
@@ -800,6 +832,7 @@ const rolePermissionMappings: Record<string, string[]> = {
   COUNTY_MENTOR_RH: [
     'emonc.users.create_mentor_mentee',
     'emonc.modules.read',
+    'emonc.users.create_mentor_mentee',
     'emonc.cohorts.read',
     'emonc.cohorts.review',
     'emonc.cohorts.approve',
@@ -885,6 +918,10 @@ function validateRolePermissionMappings(): void {
     if (!Object.hasOwn(rolePermissionMappings, role.code)) {
       throw new Error(`Missing permission mapping for role: ${role.code}`);
     }
+
+    if (!Object.hasOwn(roleScopes, role.code)) {
+      throw new Error(`Missing scope for role: ${role.code}`);
+    }
   }
 
   // Validate permission definitions.
@@ -953,9 +990,13 @@ function validateRolePermissionMappings(): void {
 |--------------------------------------------------------------------------
 */
 
+
 async function seedRoles(
   manager: EntityManager,
-): Promise<{ roles: Map<string, Role>; newlyCreatedRoleIds: Set<string> }> {
+): Promise<{
+  roles: Map<string, Role>;
+  newlyCreatedRoleIds: Set<string>;
+}> {
   const repository = manager.getRepository(Role);
   const seededRoles = new Map<string, Role>();
   const newlyCreatedRoleIds = new Set<string>();
@@ -968,10 +1009,11 @@ async function seedRoles(
     const isNew = !role;
 
     if (role) {
-      // Preserve admin-managed module, scope and active state.
+      // Preserve administrator-managed module, scope and active state.
       role.name = roleData.name;
       role.description = roleData.description;
     } else {
+      // New roles receive their complete definition from the seed.
       role = repository.create({
         ...roleData,
         isActive: true,
@@ -985,15 +1027,9 @@ async function seedRoles(
     }
 
     seededRoles.set(savedRole.code, savedRole);
+
     console.log(`Seeded role: ${savedRole.code}`);
   }
-
-  // Retire the legacy role without deleting its assignments or history.
-  // CHA is deliberately not deactivated.
-  await repository.update(
-    { code: 'FACILITY_IN_CHARGE' },
-    { isActive: false },
-  );
 
   return {
     roles: seededRoles,
@@ -1036,17 +1072,18 @@ async function seedPermissions(
 
 /*
 |--------------------------------------------------------------------------
-| SYNCHRONIZE ROLE-PERMISSION ASSIGNMENTS
+| INITIAL ROLE-PERMISSION ASSIGNMENTS
 |--------------------------------------------------------------------------
 |
-| The seed is the source of truth for mappings belonging to seeded roles.
-|
-| Existing mappings not present in the seed are removed.
-| Missing mappings are inserted.
+| The mappings below are the starting permissions of each built-in role.
+| They are applied only when the seed creates the role. After that,
+| administrators manage role permissions in the application, and the seed
+| never adds or removes them, so their changes survive every seed run.
 |
 | Custom roles, permissions and user-role assignments are not deleted.
 |
 */
+
 
 async function seedRolePermissions(
   manager: EntityManager,
@@ -1062,13 +1099,17 @@ async function seedRolePermissions(
     const role = seededRoles.get(roleCode);
 
     if (!role) {
-      throw new Error(`Role not found while seeding: ${roleCode}`);
+      throw new Error(
+        `Role not found while seeding: ${roleCode}`,
+      );
     }
 
-    // Existing roles are managed through the administration interface.
-    // Do not overwrite their permission selections on subsequent seed runs.
+    // Only initialize permissions for roles created during this seed run.
+    // Existing role permissions remain administrator-managed.
     if (!newlyCreatedRoleIds.has(role.id)) {
-      console.log(`Preserved admin-managed permissions for role: ${roleCode}`);
+      console.log(
+        `Preserved administrator-managed permissions for role: ${roleCode}`,
+      );
       continue;
     }
 
@@ -1100,7 +1141,9 @@ async function seedRolePermissions(
       );
     }
 
-    console.log(`Applied initial permissions for new role: ${roleCode}`);
+    console.log(
+      `Applied initial permissions for new role: ${roleCode}`,
+    );
   }
 }
 
@@ -1109,6 +1152,7 @@ async function seedRolePermissions(
 | MAIN SEED FUNCTION
 |--------------------------------------------------------------------------
 */
+
 
 async function seedRbac(): Promise<void> {
   try {

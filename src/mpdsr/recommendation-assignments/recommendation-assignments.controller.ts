@@ -31,6 +31,7 @@ import { RecommendationAssignmentResponseDto } from './dto/responses/recommendat
 import { RecommendationAssignmentHistoryResponseDto } from './dto/responses/recommendation-assignment-history-response.dto.js';
 import { DeclineRecommendationAssignmentDto } from './dto/decline-recommendation-assignment.dto.js';
 import { ReassignRecommendationAssignmentDto } from './dto/reassign-recommendation-assignment.dto.js';
+import { MoveRecommendationAssignmentDto } from './dto/move-recommendation-assignment.dto.js';
 import { RecommendationAssignmentsService } from './recommendation-assignments.service.js';
 import { RecommendationAssignmentLevel } from './enums/recommendation-assignment.enum.js';
 import { EligibleRecommendationAssigneeResponseDto } from './dto/responses/eligible-recommendation-assignee-response.dto.js';
@@ -63,6 +64,30 @@ export class RecommendationAssignmentsController {
       dto,
       user.id,
       organizationAssignmentId ?? null,
+    );
+  }
+
+  @ApiOperation({
+    summary:
+      'Escalate or de-escalate a recommendation assignment (current holder)',
+  })
+  @ApiStandardSuccessResponse(RecommendationAssignmentResponseDto, {
+    description: 'Recommendation assignment moved successfully.',
+    status: 201,
+  })
+  @Post('assignments/:assignmentId/move')
+  @RequirePermissions(SystemModule.MPDSR, 'mpdsr.recommendations.accept')
+  moveAssignment(
+    @Param('assignmentId', new ParseUUIDPipe()) assignmentId: string,
+    @Body() dto: MoveRecommendationAssignmentDto,
+    @CurrentUser() user: AuthenticatedUser,
+    @Headers('x-organization-assignment-id') organizationAssignmentId: string,
+  ) {
+    return this.recommendationAssignmentsService.moveAssignment(
+      assignmentId,
+      dto,
+      user.id,
+      organizationAssignmentId,
     );
   }
 
@@ -140,7 +165,8 @@ export class RecommendationAssignmentsController {
     isArray: true,
   })
   @Get(':recommendationId/eligible-assignees')
-  @RequirePermissions(SystemModule.MPDSR, 'mpdsr.recommendations.assign')
+  // Chair, current holder or escalation coordinator; checked in the service.
+  @RequirePermissions(SystemModule.MPDSR, 'mpdsr.recommendations.read')
   getEligibleAssignees(
     @Param('recommendationId', new ParseUUIDPipe())
     recommendationId: string,

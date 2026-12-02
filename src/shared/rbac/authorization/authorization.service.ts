@@ -10,7 +10,7 @@ import { SystemModule } from '../enum/system-module.enum.js';
 
 const SCOPE_INDEPENDENT_MPDSR_ROLE = 'PCN_COORDINATOR';
 
-const SCOPE_INDEPENDENT_MPDSR_PERMISSIONS = [
+export const SCOPE_INDEPENDENT_MPDSR_PERMISSIONS = [
   'mpdsr.recommendation_escalations.read',
   'mpdsr.recommendation_escalations.claim',
   'mpdsr.recommendations.reassign',

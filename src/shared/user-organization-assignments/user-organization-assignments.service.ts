@@ -1,4 +1,3 @@
-
 import {
   BadRequestException,
   ConflictException,
@@ -7,13 +6,14 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 
-import { SystemModule } from '../rbac/enum/system-module.enum.js';
 import { InjectRepository } from '@nestjs/typeorm';
-
 import {
+  EntityManager,
   QueryFailedError,
   Repository,
 } from 'typeorm';
+
+import { SystemModule } from '../rbac/enum/system-module.enum.js';
 
 import { User } from '../users/entities/user.entity.js';
 import { AccountStatus } from '../users/enum/users.enum.js';
@@ -95,36 +95,56 @@ export class UserOrganizationAssignmentsService {
       );
     }
 
-    return { field: target.field, id: target.id! };
+    return {
+      field: target.field,
+      id: target.id!,
+    };
   }
 
   private async validateOrganization(
     field: OrganizationField,
     id: string,
+    manager?: EntityManager,
   ): Promise<void> {
+    const countyRepository = manager
+      ? manager.getRepository(County)
+      : this.countyRepository;
+
+    const subCountyRepository = manager
+      ? manager.getRepository(SubCounty)
+      : this.subCountyRepository;
+
+    const facilityRepository = manager
+      ? manager.getRepository(Facility)
+      : this.facilityRepository;
+
+    const communityUnitRepository = manager
+      ? manager.getRepository(CommunityUnit)
+      : this.communityUnitRepository;
+
     let exists = false;
 
     switch (field) {
       case 'countyId':
-        exists = !!(await this.countyRepository.findOne({
+        exists = !!(await countyRepository.findOne({
           where: { id },
         }));
         break;
 
       case 'subCountyId':
-        exists = !!(await this.subCountyRepository.findOne({
+        exists = !!(await subCountyRepository.findOne({
           where: { id },
         }));
         break;
 
       case 'facilityId':
-        exists = !!(await this.facilityRepository.findOne({
+        exists = !!(await facilityRepository.findOne({
           where: { id, isActive: true },
         }));
         break;
 
       case 'communityUnitId':
-        exists = !!(await this.communityUnitRepository.findOne({
+        exists = !!(await communityUnitRepository.findOne({
           where: { id, isActive: true },
         }));
         break;
@@ -136,14 +156,23 @@ export class UserOrganizationAssignmentsService {
   }
 
   /**
-   * Create a facility assignment for a MENTOR/MENTEE under a County Mentor RH.
+   * Create a facility assignment for a MENTOR or MENTEE under a County Mentor RH.
    * The target facility must belong to the County Mentor RH's active county.
    */
   async createForCountyMentorRh(
     dto: CreateUserOrganizationAssignmentDto,
     assignedBy: string,
     actorOrganizationAssignmentId: string,
+    manager?: EntityManager,
   ): Promise<UserOrganizationAssignment> {
+    const roleAssignmentRepository = manager
+      ? manager.getRepository(UserRoleAssignment)
+      : this.userRoleAssignmentRepository;
+
+    const facilityRepository = manager
+      ? manager.getRepository(Facility)
+      : this.facilityRepository;
+
     if (dto.level !== OrganizationLevel.FACILITY || !dto.facilityId) {
       throw new ForbiddenException(
         'County Mentor RH may create facility-level assignments only',
@@ -158,7 +187,7 @@ export class UserOrganizationAssignmentsService {
 
     const now = new Date();
 
-    const actorRoleAssignment = await this.userRoleAssignmentRepository
+    const actorRoleAssignment = await roleAssignmentRepository
       .createQueryBuilder('roleAssignment')
       .innerJoinAndSelect('roleAssignment.role', 'role')
       .innerJoin('roleAssignment.user', 'actorUser')
@@ -183,6 +212,12 @@ export class UserOrganizationAssignmentsService {
       })
       .andWhere('role.isActive = :isActive', {
         isActive: true,
+      })
+      .andWhere('role.scopeType = :scopeType', {
+        scopeType: 'ORGANIZATION',
+      })
+      .andWhere('role.organizationLevel = :organizationLevel', {
+        organizationLevel: OrganizationLevel.COUNTY,
       })
       .andWhere(
         'roleAssignment.organizationAssignmentId = :assignmentId',
@@ -211,9 +246,14 @@ export class UserOrganizationAssignmentsService {
       );
     }
 
-    const facility = await this.facilityRepository.findOne({
-      where: { id: dto.facilityId, isActive: true },
-      relations: { subCounty: true },
+    const facility = await facilityRepository.findOne({
+      where: {
+        id: dto.facilityId,
+        isActive: true,
+      },
+      relations: {
+        subCounty: true,
+      },
     });
 
     if (!facility || !facility.subCounty) {
@@ -228,15 +268,26 @@ export class UserOrganizationAssignmentsService {
       );
     }
 
-    return this.create(dto, assignedBy);
+    return this.create(dto, assignedBy, manager);
   }
 
   async create(
     dto: CreateUserOrganizationAssignmentDto,
     assignedBy: string | null = null,
+    manager?: EntityManager,
   ): Promise<UserOrganizationAssignment> {
-    const user = await this.userRepository.findOne({
-      where: { id: dto.userId },
+    const userRepository = manager
+      ? manager.getRepository(User)
+      : this.userRepository;
+
+    const assignmentRepository = manager
+      ? manager.getRepository(UserOrganizationAssignment)
+      : this.assignmentRepository;
+
+    const user = await userRepository.findOne({
+      where: {
+        id: dto.userId,
+      },
     });
 
     if (!user) {
@@ -245,9 +296,13 @@ export class UserOrganizationAssignmentsService {
 
     const target = this.getOrganizationTarget(dto);
 
-    await this.validateOrganization(target.field, target.id);
+    await this.validateOrganization(
+      target.field,
+      target.id,
+      manager,
+    );
 
-    const existingAssignment = await this.assignmentRepository
+    const existingAssignment = await assignmentRepository
       .createQueryBuilder('assignment')
       .where('assignment.userId = :userId', {
         userId: dto.userId,
@@ -272,7 +327,7 @@ export class UserOrganizationAssignmentsService {
       throw new BadRequestException('Invalid assignment start date');
     }
 
-    const assignment = this.assignmentRepository.create({
+    const assignment = assignmentRepository.create({
       userId: dto.userId,
       level: dto.level,
       countyId: target.field === 'countyId' ? target.id : null,
@@ -286,7 +341,7 @@ export class UserOrganizationAssignmentsService {
     });
 
     try {
-      return await this.assignmentRepository.save(assignment);
+      return await assignmentRepository.save(assignment);
     } catch (error) {
       if (
         error instanceof QueryFailedError &&
@@ -312,7 +367,9 @@ export class UserOrganizationAssignmentsService {
         facility: true,
         communityUnit: true,
       },
-      order: { createdAt: 'DESC' },
+      order: {
+        createdAt: 'DESC',
+      },
     });
   }
 
@@ -320,7 +377,9 @@ export class UserOrganizationAssignmentsService {
     userId: string,
   ): Promise<UserOrganizationAssignment[]> {
     const user = await this.userRepository.findOne({
-      where: { id: userId },
+      where: {
+        id: userId,
+      },
     });
 
     if (!user) {
@@ -328,20 +387,26 @@ export class UserOrganizationAssignmentsService {
     }
 
     return this.assignmentRepository.find({
-      where: { userId },
+      where: {
+        userId,
+      },
       relations: {
         county: true,
         subCounty: true,
         facility: true,
         communityUnit: true,
       },
-      order: { createdAt: 'DESC' },
+      order: {
+        createdAt: 'DESC',
+      },
     });
   }
 
   async findOne(id: string): Promise<UserOrganizationAssignment> {
     const assignment = await this.assignmentRepository.findOne({
-      where: { id },
+      where: {
+        id,
+      },
       relations: {
         user: true,
         county: true,

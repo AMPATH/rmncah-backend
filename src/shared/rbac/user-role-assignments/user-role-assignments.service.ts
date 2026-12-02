@@ -8,7 +8,7 @@ import {
 } from '@nestjs/common';
 
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { EntityManager, Repository } from 'typeorm';
 
 import { User } from '../../users/entities/user.entity.js';
 import { AccountStatus } from '../../users/enum/users.enum.js';
@@ -17,80 +17,20 @@ import { UserOrganizationAssignment } from '../../user-organization-assignments/
 import { OrganizationLevel } from '../../user-organization-assignments/enum/organization-level.enum.js';
 
 import { Role } from '../roles/entities/role.entity.js';
+import { RoleScopeType } from '../enum/role-scope-type.enum.js';
 import { SystemModule } from '../enum/system-module.enum.js';
+import { RbacAuditService } from '../audit/rbac-audit.service.js';
 
 import { UserRoleAssignment } from './entities/user-role-assignment.entity.js';
 import { CreateUserRoleAssignmentDto } from './dto/create-user-role-assignment.dto.js';
 
-interface RoleRule {
-  module: SystemModule;
-  organizationLevel: OrganizationLevel | null;
-}
-
 /**
- * Defines the organizational scope required by each system role.
- *
- * A null organizationLevel means the role is system-wide.
+ * When enabled, a user may hold only one distinct role per programme.
+ * The same role may still cover several organizational locations.
  */
-const ROLE_RULES: Record<string, RoleRule> = {
-  SYSTEM_ADMIN: {
-    module: SystemModule.PLATFORM,
-    organizationLevel: null,
-  },
-
-  CHA: {
-    module: SystemModule.MPDSR,
-    organizationLevel: OrganizationLevel.COMMUNITY,
-  },
-
-  FACILITY_REPORTER: {
-    module: SystemModule.MPDSR,
-    organizationLevel: OrganizationLevel.FACILITY,
-  },
-
-  FACILITY_CHAIR: {
-    module: SystemModule.MPDSR,
-    organizationLevel: OrganizationLevel.FACILITY,
-  },
-
-  FACILITY_IN_CHARGE: {
-    module: SystemModule.MPDSR,
-    organizationLevel: OrganizationLevel.FACILITY,
-  },
-
-  PCN_COORDINATOR: {
-    module: SystemModule.MPDSR,
-    organizationLevel: null,
-  },
-
-  SUBCOUNTY_COORDINATOR: {
-    module: SystemModule.MPDSR,
-    organizationLevel: OrganizationLevel.SUB_COUNTY,
-  },
-
-  COUNTY_SURVEILLANCE_LEAD: {
-    module: SystemModule.MPDSR,
-    organizationLevel: OrganizationLevel.COUNTY,
-  },
-  PROGRAM_LEAD: {
-  module: SystemModule.EMONC,
-  organizationLevel: null,
-},
-  COUNTY_MENTOR_RH: {
-    module: SystemModule.EMONC,
-    organizationLevel: OrganizationLevel.COUNTY,
-  },
-
-  MENTOR: {
-    module: SystemModule.EMONC,
-    organizationLevel: OrganizationLevel.FACILITY,
-  },
-
-  MENTEE: {
-    module: SystemModule.EMONC,
-    organizationLevel: OrganizationLevel.FACILITY,
-  },
-};
+function oneRolePerModule(): boolean {
+  return process.env.RBAC_ONE_ROLE_PER_MODULE === 'true';
+}
 
 @Injectable()
 export class UserRoleAssignmentsService {
@@ -109,6 +49,8 @@ export class UserRoleAssignmentsService {
 
     @InjectRepository(Facility)
     private readonly facilityRepository: Repository<Facility>,
+
+    private readonly audit: RbacAuditService,
   ) {}
 
   /**
@@ -119,10 +61,29 @@ export class UserRoleAssignmentsService {
     dto: CreateUserRoleAssignmentDto,
     assignedBy: string,
     actorOrganizationAssignmentId: string,
+    manager?: EntityManager,
   ): Promise<UserRoleAssignment> {
+    const assignmentRepository = manager
+      ? manager.getRepository(UserRoleAssignment)
+      : this.assignmentRepository;
+
+    const roleRepository = manager
+      ? manager.getRepository(Role)
+      : this.roleRepository;
+
+    const organizationAssignmentRepository = manager
+      ? manager.getRepository(UserOrganizationAssignment)
+      : this.organizationAssignmentRepository;
+
+    const facilityRepository = manager
+      ? manager.getRepository(Facility)
+      : this.facilityRepository;
+
     const now = new Date();
 
-    const actorRoleAssignment = await this.assignmentRepository
+    // Verify that the actor has an active County Mentor RH role
+    // attached to the specified county organizational assignment.
+    const actorRoleAssignment = await assignmentRepository
       .createQueryBuilder('roleAssignment')
       .innerJoinAndSelect('roleAssignment.role', 'role')
       .innerJoin('roleAssignment.user', 'actorUser')
@@ -147,6 +108,12 @@ export class UserRoleAssignmentsService {
       })
       .andWhere('role.isActive = :isActive', {
         isActive: true,
+      })
+      .andWhere('role.scopeType = :scopeType', {
+        scopeType: RoleScopeType.ORGANIZATION,
+      })
+      .andWhere('role.organizationLevel = :organizationLevel', {
+        organizationLevel: OrganizationLevel.COUNTY,
       })
       .andWhere(
         'roleAssignment.organizationAssignmentId = :assignmentId',
@@ -177,7 +144,8 @@ export class UserRoleAssignmentsService {
       );
     }
 
-    const targetRole = await this.roleRepository.findOne({
+    // Confirm that the requested role exists.
+    const targetRole = await roleRepository.findOne({
       where: {
         id: dto.roleId,
       },
@@ -187,9 +155,13 @@ export class UserRoleAssignmentsService {
       throw new NotFoundException('Role not found');
     }
 
+    // County Mentor RH may create only facility-level Mentor
+    // and Mentee role assignments.
     if (
       targetRole.module !== SystemModule.EMONC ||
-      !['MENTOR', 'MENTEE'].includes(targetRole.code)
+      !['MENTOR', 'MENTEE'].includes(targetRole.code) ||
+      targetRole.scopeType !== RoleScopeType.ORGANIZATION ||
+      targetRole.organizationLevel !== OrganizationLevel.FACILITY
     ) {
       throw new ForbiddenException(
         'County Mentor RH may assign only the MENTOR or MENTEE role',
@@ -202,8 +174,9 @@ export class UserRoleAssignmentsService {
       );
     }
 
+    // Verify the target user's facility organizational assignment.
     const targetOrganizationAssignment =
-      await this.organizationAssignmentRepository.findOne({
+      await organizationAssignmentRepository.findOne({
         where: {
           id: dto.organizationAssignmentId,
         },
@@ -222,7 +195,8 @@ export class UserRoleAssignmentsService {
       );
     }
 
-    const facility = await this.facilityRepository.findOne({
+    // Confirm that the facility exists and is active.
+    const facility = await facilityRepository.findOne({
       where: {
         id: targetOrganizationAssignment.facilityId,
         isActive: true,
@@ -238,6 +212,7 @@ export class UserRoleAssignmentsService {
       );
     }
 
+    // Ensure the facility belongs to the County Mentor RH's county.
     if (facility.subCounty.countyId !== actorCountyId) {
       throw new ForbiddenException(
         'You may assign roles only to facilities within your assigned county',
@@ -245,7 +220,7 @@ export class UserRoleAssignmentsService {
     }
 
     // Reuse the standard role assignment validations and persistence.
-    return this.assignRole(dto, assignedBy);
+    return this.assignRole(dto, assignedBy, manager);
   }
 
   /**
@@ -254,7 +229,24 @@ export class UserRoleAssignmentsService {
   async assignRole(
     dto: CreateUserRoleAssignmentDto,
     assignedBy: string,
+    manager?: EntityManager,
   ): Promise<UserRoleAssignment> {
+    const assignmentRepository = manager
+      ? manager.getRepository(UserRoleAssignment)
+      : this.assignmentRepository;
+
+    const userRepository = manager
+      ? manager.getRepository(User)
+      : this.userRepository;
+
+    const roleRepository = manager
+      ? manager.getRepository(Role)
+      : this.roleRepository;
+
+    const organizationAssignmentRepository = manager
+      ? manager.getRepository(UserOrganizationAssignment)
+      : this.organizationAssignmentRepository;
+
     const now = new Date();
 
     // Prevent users from assigning roles to themselves.
@@ -265,7 +257,7 @@ export class UserRoleAssignmentsService {
     }
 
     // Confirm that the target user exists.
-    const user = await this.userRepository.findOne({
+    const user = await userRepository.findOne({
       where: {
         id: dto.userId,
       },
@@ -276,7 +268,7 @@ export class UserRoleAssignmentsService {
     }
 
     // Confirm that the role exists.
-    const role = await this.roleRepository.findOne({
+    const role = await roleRepository.findOne({
       where: {
         id: dto.roleId,
       },
@@ -292,26 +284,36 @@ export class UserRoleAssignmentsService {
       );
     }
 
-    // Every supported role must have a defined module and scope.
-    const roleRule = ROLE_RULES[role.code];
+    // Validate the role's configured scope.
+    // The Role record is authoritative; role codes are not hardcoded here.
+    switch (role.scopeType) {
+      case RoleScopeType.ORGANIZATION:
+        if (!role.organizationLevel) {
+          throw new BadRequestException(
+            `Role ${role.code} has no organization level configured`,
+          );
+        }
+        break;
 
-    if (!roleRule) {
-      throw new BadRequestException(
-        `No organizational scope rule is configured for role ${role.code}`,
-      );
-    }
+      case RoleScopeType.PLATFORM:
+      case RoleScopeType.ROLE_ONLY:
+        if (role.organizationLevel !== null) {
+          throw new BadRequestException(
+            `Role ${role.code} must not have an organization level`,
+          );
+        }
+        break;
 
-    // Prevent a role from being assigned under the wrong module.
-    if (role.module !== roleRule.module) {
-      throw new BadRequestException(
-        `Role ${role.code} must belong to the ${roleRule.module} module`,
-      );
+      default:
+        throw new BadRequestException(
+          `Role ${role.code} has an invalid scope configuration`,
+        );
     }
 
     let organizationAssignment: UserOrganizationAssignment | null = null;
 
-    // System-wide roles must not have an organizational assignment.
-    if (roleRule.organizationLevel === null) {
+    // PLATFORM and ROLE_ONLY roles do not require an organizational assignment.
+    if (role.scopeType !== RoleScopeType.ORGANIZATION) {
       if (dto.organizationAssignmentId) {
         throw new BadRequestException(
           'This role does not require an organizational assignment',
@@ -326,7 +328,7 @@ export class UserRoleAssignmentsService {
       }
 
       organizationAssignment =
-        await this.organizationAssignmentRepository.findOne({
+        await organizationAssignmentRepository.findOne({
           where: {
             id: dto.organizationAssignmentId,
           },
@@ -346,9 +348,9 @@ export class UserRoleAssignmentsService {
       }
 
       // The assignment level must match the role's required level.
-      if (organizationAssignment.level !== roleRule.organizationLevel) {
+      if (organizationAssignment.level !== role.organizationLevel) {
         throw new BadRequestException(
-          `Role ${role.code} requires an organization level of ${roleRule.organizationLevel}`,
+          `Role ${role.code} requires an organization level of ${role.organizationLevel}`,
         );
       }
 
@@ -379,7 +381,7 @@ export class UserRoleAssignmentsService {
     }
 
     // Prevent duplicate active assignments in the same scope.
-    const duplicateQuery = this.assignmentRepository
+    const duplicateQuery = assignmentRepository
       .createQueryBuilder('assignment')
       .where('assignment.userId = :userId', {
         userId: dto.userId,
@@ -414,8 +416,37 @@ export class UserRoleAssignmentsService {
       );
     }
 
+    // Optional policy: prevent a different active role in the same module.
+    // Multiple assignments of the same role across locations remain allowed.
+    if (oneRolePerModule() && role.module !== SystemModule.PLATFORM) {
+      const otherRole = await assignmentRepository
+        .createQueryBuilder('assignment')
+        .innerJoinAndSelect('assignment.role', 'heldRole')
+        .where('assignment.userId = :userId', {
+          userId: dto.userId,
+        })
+        .andWhere('heldRole.module = :module', {
+          module: role.module,
+        })
+        .andWhere('assignment.roleId <> :roleId', {
+          roleId: role.id,
+        })
+        .andWhere('assignment.revokedAt IS NULL')
+        .andWhere(
+          '(assignment.expiresAt IS NULL OR assignment.expiresAt > :now)',
+          { now },
+        )
+        .getOne();
+
+      if (otherRole) {
+        throw new ConflictException(
+          `The user already has the ${role.module} role ${otherRole.role.name}. Revoke it before giving another ${role.module} role.`,
+        );
+      }
+    }
+
     // Create the role assignment and preserve its assignment history.
-    const assignment = this.assignmentRepository.create({
+    const assignment = assignmentRepository.create({
       userId: dto.userId,
       roleId: dto.roleId,
       organizationAssignmentId: dto.organizationAssignmentId ?? null,
@@ -425,7 +456,26 @@ export class UserRoleAssignmentsService {
       expiresAt,
     });
 
-    return this.assignmentRepository.save(assignment);
+    const saved = await assignmentRepository.save(assignment);
+
+    await this.audit.record(
+      {
+        actorUserId: assignedBy,
+        action: 'ROLE_ASSIGNED',
+        entityType: 'USER_ROLE_ASSIGNMENT',
+        entityId: saved.id,
+        details: {
+          userId: dto.userId,
+          roleId: role.id,
+          roleCode: role.code,
+          organizationAssignmentId: dto.organizationAssignmentId ?? null,
+          expiresAt,
+        },
+      },
+      manager,
+    );
+
+    return saved;
   }
 
   /**
@@ -435,7 +485,11 @@ export class UserRoleAssignmentsService {
     return this.assignmentRepository.find({
       relations: {
         user: true,
-        role: true,
+        role: {
+          permissions: {
+            permission: true,
+          },
+        },
         organizationAssignment: true,
       },
       order: {
@@ -454,7 +508,11 @@ export class UserRoleAssignmentsService {
       },
       relations: {
         user: true,
-        role: true,
+        role: {
+          permissions: {
+            permission: true,
+          },
+        },
         organizationAssignment: true,
       },
     });
@@ -487,7 +545,11 @@ export class UserRoleAssignmentsService {
         userId,
       },
       relations: {
-        role: true,
+        role: {
+          permissions: {
+            permission: true,
+          },
+        },
         organizationAssignment: true,
       },
       order: {
@@ -514,6 +576,19 @@ export class UserRoleAssignmentsService {
     assignment.revokedAt = new Date();
     assignment.revokedBy = revokedBy;
 
-    return this.assignmentRepository.save(assignment);
+    const saved = await this.assignmentRepository.save(assignment);
+
+    await this.audit.record({
+      actorUserId: revokedBy,
+      action: 'ROLE_REVOKED',
+      entityType: 'USER_ROLE_ASSIGNMENT',
+      entityId: saved.id,
+      details: {
+        userId: saved.userId,
+        roleId: saved.roleId,
+      },
+    });
+
+    return saved;
   }
 }

@@ -4,13 +4,18 @@ import { Repository } from 'typeorm';
 
 import { UserRoleAssignment } from '../../shared/rbac/user-role-assignments/entities/user-role-assignment.entity.js';
 import { SystemModule } from '../../shared/rbac/enum/system-module.enum.js';
+import { SCOPE_INDEPENDENT_MPDSR_PERMISSIONS } from '../../shared/rbac/authorization/authorization.service.js';
 import type { UserOrganizationAssignment } from '../../shared/user-organization-assignments/entities/user-organization-assignment.entity.js';
 import type { OrganizationLevel } from '../../shared/user-organization-assignments/enum/organization-level.enum.js';
+import { RoleScopeType } from '../../shared/rbac/enum/role-scope-type.enum.js';
 
 export interface AccessRole {
   code: string;
   name: string;
   module: SystemModule;
+  // Where the role operates, and the level of place it is given at.
+  scopeType: RoleScopeType;
+  organizationLevel: OrganizationLevel | null;
 }
 
 export interface AccessPlace {
@@ -27,6 +32,9 @@ export interface MyAccess {
   modules: SystemModule[];
   platform: { roles: AccessRole[]; permissions: string[] };
   places: AccessPlace[];
+  // Programme roles held without a place (ROLE_ONLY, for example the PCN
+  // Coordinator), with only the permissions usable without a place.
+  withoutPlace: { roles: AccessRole[]; permissions: string[] };
 }
 
 function placeOf(assignment: UserOrganizationAssignment) {
@@ -85,6 +93,11 @@ export class MyAccessService {
     const platformPermissions = new Set<string>();
     const places = new Map<string, AccessPlace & { codes: Set<string> }>();
     const modules = new Set<SystemModule>();
+    const roleOnlyRoles: AccessRole[] = [];
+    const roleOnlyPermissions = new Set<string>();
+    const usableWithoutPlace = new Set<string>(
+      SCOPE_INDEPENDENT_MPDSR_PERMISSIONS,
+    );
 
     for (const assignment of assignments) {
       const { role } = assignment;
@@ -92,6 +105,8 @@ export class MyAccessService {
         code: role.code,
         name: role.name,
         module: role.module,
+        scopeType: role.scopeType,
+        organizationLevel: role.organizationLevel,
       };
       // A permission only counts within its role's own programme.
       const codes = (role.permissions ?? [])
@@ -106,6 +121,11 @@ export class MyAccessService {
         if (role.module === SystemModule.PLATFORM) {
           platformRoles.push(accessRole);
           codes.forEach((code) => platformPermissions.add(code));
+        } else if (role.scopeType === RoleScopeType.ROLE_ONLY) {
+          roleOnlyRoles.push(accessRole);
+          codes
+            .filter((code) => usableWithoutPlace.has(code))
+            .forEach((code) => roleOnlyPermissions.add(code));
         }
         continue;
       }
@@ -136,6 +156,10 @@ export class MyAccessService {
         ...place,
         permissions: [...codes].sort(),
       })),
+      withoutPlace: {
+        roles: roleOnlyRoles,
+        permissions: [...roleOnlyPermissions].sort(),
+      },
     };
   }
 }
