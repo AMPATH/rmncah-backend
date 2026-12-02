@@ -1,4 +1,3 @@
-
 import {
   Injectable,
   NotFoundException,
@@ -9,10 +8,10 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 
 import {
-  DataSource,
+
   EntityManager,
-  Repository,
 } from 'typeorm';
+import { DataSource, Repository } from 'typeorm';
 
 import { UpdateUserDto } from './dto/update-user.dto.js';
 import { CreateUserDto } from './dto/create-user.dto.js';
@@ -101,7 +100,7 @@ export class UsersService {
     return user;
   }
 
-  // Create an EmONC Mentor or Mentee account for an authorised Program Lead.
+  // Create an EmONC Mentor or Mentee account for an authorised County Mentor RH.
   async createEmoncMentorMentee(
     createUserDto: CreateUserDto,
     createdBy: string,
@@ -115,7 +114,7 @@ export class UsersService {
 
     const now = new Date();
 
-    // Verify the caller's active EMONC Program Lead role and county assignment.
+    // Verify the caller's active EMONC County Mentor RH role and county assignment.
     const actorRoleAssignment = await this.userRoleAssignmentRepository
       .createQueryBuilder('assignment')
       .innerJoin('assignment.role', 'role')
@@ -131,7 +130,7 @@ export class UsersService {
       .andWhere('assignment.organizationAssignmentId = :organizationAssignmentId', {
         organizationAssignmentId: actorOrganizationAssignmentId,
       })
-      .andWhere('role.code = :roleCode', { roleCode: 'PROGRAM_LEAD' })
+      .andWhere('role.code = :roleCode', { roleCode: 'COUNTY_MENTOR_RH' })
       .andWhere('role.module = :module', { module: SystemModule.EMONC })
       .andWhere('role.isActive = :roleIsActive', { roleIsActive: true })
       .andWhere('assignment.revokedAt IS NULL')
@@ -151,7 +150,7 @@ export class UsersService {
 
     if (!actorRoleAssignment?.organizationAssignment) {
       throw new ForbiddenException(
-        'Only an active EMONC Program Lead with a valid county assignment can create Mentor or Mentee accounts.',
+        'Only an active EMONC County Mentor RH with a valid county assignment can create Mentor or Mentee accounts.',
       );
     }
 

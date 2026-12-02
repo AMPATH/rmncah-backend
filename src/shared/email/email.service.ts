@@ -1,3 +1,4 @@
+
 import {
   Injectable,
   InternalServerErrorException,
@@ -23,7 +24,8 @@ export class EmailService {
     this.transporter = nodemailer.createTransport({
       host: this.configService.getOrThrow<string>('SMTP_HOST'),
       port: Number(this.configService.getOrThrow<string>('SMTP_PORT')),
-      secure: this.configService.getOrThrow<string>('SMTP_SECURE') === 'true',
+      secure:
+        this.configService.getOrThrow<string>('SMTP_SECURE') === 'true',
 
       connectionTimeout: 15000,
       greetingTimeout: 15000,
@@ -40,6 +42,7 @@ export class EmailService {
   async verifyConnection(): Promise<void> {
     try {
       await this.transporter.verify();
+
       this.logger.log('SMTP connection verified successfully');
     } catch (error) {
       this.logger.error(
@@ -65,7 +68,10 @@ export class EmailService {
         replyTo: options.replyTo,
       });
 
-      this.logger.log(`Email sent successfully: ${result.messageId}`);
+      this.logger.log(
+        `Email sent successfully: ${result.messageId}`,
+      );
+
       return result.messageId;
     } catch (error) {
       this.logger.error(
@@ -73,7 +79,9 @@ export class EmailService {
         error instanceof Error ? error.stack : String(error),
       );
 
-      throw new InternalServerErrorException('Email could not be sent');
+      throw new InternalServerErrorException(
+        'Email could not be sent',
+      );
     }
   }
 }

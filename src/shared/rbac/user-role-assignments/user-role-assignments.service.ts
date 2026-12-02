@@ -1,3 +1,4 @@
+
 import {
   BadRequestException,
   ConflictException,
@@ -71,12 +72,10 @@ const ROLE_RULES: Record<string, RoleRule> = {
     module: SystemModule.MPDSR,
     organizationLevel: OrganizationLevel.COUNTY,
   },
-
   PROGRAM_LEAD: {
-    module: SystemModule.EMONC,
-    organizationLevel: OrganizationLevel.COUNTY,
-  },
-
+  module: SystemModule.EMONC,
+  organizationLevel: null,
+},
   COUNTY_MENTOR_RH: {
     module: SystemModule.EMONC,
     organizationLevel: OrganizationLevel.COUNTY,
@@ -113,12 +112,10 @@ export class UserRoleAssignmentsService {
   ) {}
 
   /**
-   * Assign a role after validating the user, role and organizational scope.
+   * Assign only MENTOR or MENTEE to a facility
+   * within the County Mentor RH's assigned county.
    */
-  /**
-   * Assign only MENTOR or MENTEE to a facility in the Program Lead's county.
-   */
-  async assignRoleForProgramLead(
+  async assignRoleForCountyMentorRh(
     dto: CreateUserRoleAssignmentDto,
     assignedBy: string,
     actorOrganizationAssignmentId: string,
@@ -133,19 +130,29 @@ export class UserRoleAssignmentsService {
         'roleAssignment.organizationAssignment',
         'organizationAssignment',
       )
-      .where('roleAssignment.userId = :actorId', { actorId: assignedBy })
+      .where('roleAssignment.userId = :actorId', {
+        actorId: assignedBy,
+      })
       .andWhere('actorUser.status = :accountStatus', {
         accountStatus: AccountStatus.ACTIVE,
       })
       .andWhere('organizationAssignment.userId = :actorId', {
         actorId: assignedBy,
       })
-      .andWhere('role.code = :roleCode', { roleCode: 'PROGRAM_LEAD' })
-      .andWhere('role.module = :module', { module: SystemModule.EMONC })
-      .andWhere('role.isActive = :isActive', { isActive: true })
+      .andWhere('role.code = :roleCode', {
+        roleCode: 'COUNTY_MENTOR_RH',
+      })
+      .andWhere('role.module = :module', {
+        module: SystemModule.EMONC,
+      })
+      .andWhere('role.isActive = :isActive', {
+        isActive: true,
+      })
       .andWhere(
         'roleAssignment.organizationAssignmentId = :assignmentId',
-        { assignmentId: actorOrganizationAssignmentId },
+        {
+          assignmentId: actorOrganizationAssignmentId,
+        },
       )
       .andWhere('roleAssignment.revokedAt IS NULL')
       .andWhere(
@@ -156,7 +163,9 @@ export class UserRoleAssignmentsService {
         level: OrganizationLevel.COUNTY,
       })
       .andWhere('organizationAssignment.endDate IS NULL')
-      .andWhere('organizationAssignment.startDate <= :now', { now })
+      .andWhere('organizationAssignment.startDate <= :now', {
+        now,
+      })
       .getOne();
 
     const actorCountyId =
@@ -164,12 +173,14 @@ export class UserRoleAssignmentsService {
 
     if (!actorCountyId) {
       throw new ForbiddenException(
-        'An active Program Lead county assignment is required',
+        'An active County Mentor RH county assignment is required',
       );
     }
 
     const targetRole = await this.roleRepository.findOne({
-      where: { id: dto.roleId },
+      where: {
+        id: dto.roleId,
+      },
     });
 
     if (!targetRole) {
@@ -181,7 +192,7 @@ export class UserRoleAssignmentsService {
       !['MENTOR', 'MENTEE'].includes(targetRole.code)
     ) {
       throw new ForbiddenException(
-        'Program Leads may assign only the MENTOR or MENTEE role',
+        'County Mentor RH may assign only the MENTOR or MENTEE role',
       );
     }
 
@@ -193,17 +204,21 @@ export class UserRoleAssignmentsService {
 
     const targetOrganizationAssignment =
       await this.organizationAssignmentRepository.findOne({
-        where: { id: dto.organizationAssignmentId },
+        where: {
+          id: dto.organizationAssignmentId,
+        },
       });
 
     if (
       !targetOrganizationAssignment ||
       targetOrganizationAssignment.userId !== dto.userId ||
       targetOrganizationAssignment.level !== OrganizationLevel.FACILITY ||
-      !targetOrganizationAssignment.facilityId
+      !targetOrganizationAssignment.facilityId ||
+      targetOrganizationAssignment.endDate !== null ||
+      targetOrganizationAssignment.startDate > now
     ) {
       throw new ForbiddenException(
-        'The target role must be assigned through a facility-level assignment',
+        'The target user must have an active facility-level organizational assignment',
       );
     }
 
@@ -212,11 +227,15 @@ export class UserRoleAssignmentsService {
         id: targetOrganizationAssignment.facilityId,
         isActive: true,
       },
-      relations: { subCounty: true },
+      relations: {
+        subCounty: true,
+      },
     });
 
     if (!facility || !facility.subCounty) {
-      throw new NotFoundException('Active facility or its sub-county not found');
+      throw new NotFoundException(
+        'Active facility or its sub-county not found',
+      );
     }
 
     if (facility.subCounty.countyId !== actorCountyId) {
@@ -229,6 +248,9 @@ export class UserRoleAssignmentsService {
     return this.assignRole(dto, assignedBy);
   }
 
+  /**
+   * Assign a role after validating the user, role and organizational scope.
+   */
   async assignRole(
     dto: CreateUserRoleAssignmentDto,
     assignedBy: string,
@@ -237,12 +259,16 @@ export class UserRoleAssignmentsService {
 
     // Prevent users from assigning roles to themselves.
     if (dto.userId === assignedBy) {
-      throw new BadRequestException('Users cannot assign roles to themselves');
+      throw new BadRequestException(
+        'Users cannot assign roles to themselves',
+      );
     }
 
     // Confirm that the target user exists.
     const user = await this.userRepository.findOne({
-      where: { id: dto.userId },
+      where: {
+        id: dto.userId,
+      },
     });
 
     if (!user) {
@@ -251,7 +277,9 @@ export class UserRoleAssignmentsService {
 
     // Confirm that the role exists.
     const role = await this.roleRepository.findOne({
-      where: { id: dto.roleId },
+      where: {
+        id: dto.roleId,
+      },
     });
 
     if (!role) {
@@ -259,7 +287,9 @@ export class UserRoleAssignmentsService {
     }
 
     if (!role.isActive) {
-      throw new BadRequestException('Cannot assign an inactive role');
+      throw new BadRequestException(
+        'Cannot assign an inactive role',
+      );
     }
 
     // Every supported role must have a defined module and scope.
@@ -303,7 +333,9 @@ export class UserRoleAssignmentsService {
         });
 
       if (!organizationAssignment) {
-        throw new NotFoundException('Organizational assignment not found');
+        throw new NotFoundException(
+          'Organizational assignment not found',
+        );
       }
 
       // The organizational assignment must belong to the target user.
@@ -336,10 +368,14 @@ export class UserRoleAssignmentsService {
     }
 
     // Validate the optional role expiry date.
-    const expiresAt = dto.expiresAt ? new Date(dto.expiresAt) : null;
+    const expiresAt = dto.expiresAt
+      ? new Date(dto.expiresAt)
+      : null;
 
     if (expiresAt && expiresAt.getTime() <= now.getTime()) {
-      throw new BadRequestException('The expiry date must be in the future');
+      throw new BadRequestException(
+        'The expiry date must be in the future',
+      );
     }
 
     // Prevent duplicate active assignments in the same scope.
@@ -365,7 +401,9 @@ export class UserRoleAssignmentsService {
         },
       );
     } else {
-      duplicateQuery.andWhere('assignment.organizationAssignmentId IS NULL');
+      duplicateQuery.andWhere(
+        'assignment.organizationAssignmentId IS NULL',
+      );
     }
 
     const existingAssignment = await duplicateQuery.getOne();
@@ -411,7 +449,9 @@ export class UserRoleAssignmentsService {
    */
   async findOne(id: string): Promise<UserRoleAssignment> {
     const assignment = await this.assignmentRepository.findOne({
-      where: { id },
+      where: {
+        id,
+      },
       relations: {
         user: true,
         role: true,
@@ -429,9 +469,13 @@ export class UserRoleAssignmentsService {
   /**
    * Retrieve all role assignments belonging to a user.
    */
-  async findUserAssignments(userId: string): Promise<UserRoleAssignment[]> {
+  async findUserAssignments(
+    userId: string,
+  ): Promise<UserRoleAssignment[]> {
     const user = await this.userRepository.findOne({
-      where: { id: userId },
+      where: {
+        id: userId,
+      },
     });
 
     if (!user) {
@@ -439,7 +483,9 @@ export class UserRoleAssignmentsService {
     }
 
     return this.assignmentRepository.find({
-      where: { userId },
+      where: {
+        userId,
+      },
       relations: {
         role: true,
         organizationAssignment: true,
@@ -453,7 +499,10 @@ export class UserRoleAssignmentsService {
   /**
    * Revoke a role assignment without deleting its history.
    */
-  async revokeRole(id: string, revokedBy: string): Promise<UserRoleAssignment> {
+  async revokeRole(
+    id: string,
+    revokedBy: string,
+  ): Promise<UserRoleAssignment> {
     const assignment = await this.findOne(id);
 
     if (assignment.revokedAt) {

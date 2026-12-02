@@ -87,7 +87,7 @@ export class UsersController {
   @ApiHeader({
     name: 'x-organization-assignment-id',
     required: true,
-    description: 'UUID of the Program Lead\'s active county organizational assignment.',
+    description: 'UUID of the County Mentor RH\'s active county organizational assignment.',
   })
   @Post('emonc-mentor-mentees')
   @RequirePermissions(
@@ -97,7 +97,7 @@ export class UsersController {
   @ApiOperation({
     summary: 'Create an EmONC mentor or mentee account',
     description:
-      'Creates a pending shared user account and sends an invitation. The Program Lead can subsequently assign only the MENTOR or MENTEE role within their authorised county.',
+      'Creates a pending shared user account and sends an invitation. The County Mentor RH can subsequently assign only the MENTOR or MENTEE role within their authorised county.',
   })
   @ApiStandardSuccessResponse(UserResponseDto, {
     status: 201,

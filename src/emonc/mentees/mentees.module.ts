@@ -1,3 +1,4 @@
+
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 
@@ -8,12 +9,10 @@ import { User } from '../../shared/users/entities/user.entity.js';
 import { Role } from '../../shared/rbac/roles/entities/role.entity.js';
 import { UserRoleAssignment } from '../../shared/rbac/user-role-assignments/entities/user-role-assignment.entity.js';
 import { UserOrganizationAssignment } from '../../shared/user-organization-assignments/entities/user-organization-assignment.entity.js';
+import { Facility } from '../../facilities/entities/facility.entity.js';
 
 import { UsersModule } from '../../shared/users/users.module.js';
-import { RolesModule } from '../../shared/rbac/roles/roles.module.js';
-import { UserRoleAssignmentsModule } from '../../shared/rbac/user-role-assignments/user-role-assignments.module.js';
-import { UserOrganizationAssignmentsModule } from '../../shared/user-organization-assignments/user-organization-assignments.module.js';
-import { InvitationsModule } from '../mentors/invitations/invitations.module.js';
+import { InvitationsModule } from '../../shared/invitations/invitations.module.js';
 
 @Module({
   imports: [
@@ -22,11 +21,9 @@ import { InvitationsModule } from '../mentors/invitations/invitations.module.js'
       Role,
       UserRoleAssignment,
       UserOrganizationAssignment,
+      Facility,
     ]),
     UsersModule,
-    RolesModule,
-    UserRoleAssignmentsModule,
-    UserOrganizationAssignmentsModule,
     InvitationsModule,
   ],
   controllers: [MenteesController],
