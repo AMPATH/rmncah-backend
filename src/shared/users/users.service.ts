@@ -1,4 +1,3 @@
-
 import {
   Injectable,
   NotFoundException,
@@ -60,9 +59,7 @@ export class UsersService {
     });
 
     if (existingUser) {
-      throw new ConflictException(
-        'Email is already registered',
-      );
+      throw new ConflictException('Email is already registered');
     }
 
     // Check whether phone number already exists.
@@ -74,9 +71,7 @@ export class UsersService {
       });
 
       if (existingPhoneNumber) {
-        throw new ConflictException(
-          'Phone number is already registered',
-        );
+        throw new ConflictException('Phone number is already registered');
       }
     }
 
@@ -96,10 +91,7 @@ export class UsersService {
     // Invitations must only be issued after the transaction
     // commits. The caller owns the transaction lifecycle.
     if (!manager && sendInvitation) {
-      await this.invitationsService.issueInvitation(
-        user.id,
-        createdBy ?? null,
-      );
+      await this.invitationsService.issueInvitation(user.id, createdBy ?? null);
     }
 
     return user;
@@ -117,12 +109,7 @@ export class UsersService {
       );
     }
 
-    const {
-      facilityId,
-      roleCode,
-      roleExpiresAt,
-      ...userDto
-    } = dto;
+    const { facilityId, roleCode, roleExpiresAt, ...userDto } = dto;
 
     const user = await this.dataSource.transaction(async (manager) => {
       const now = new Date();
@@ -249,9 +236,7 @@ export class UsersService {
     });
 
     if (!user) {
-      throw new NotFoundException(
-        `User with ID ${id} not found`,
-      );
+      throw new NotFoundException(`User with ID ${id} not found`);
     }
 
     return user;
@@ -265,9 +250,7 @@ export class UsersService {
   }
 
   // Find user by email, including password hash.
-  async findByEmailWithPassword(
-    email: string,
-  ): Promise<User | null> {
+  async findByEmailWithPassword(email: string): Promise<User | null> {
     return this.userRepository
       .createQueryBuilder('user')
       .addSelect('user.passwordHash')
@@ -278,9 +261,7 @@ export class UsersService {
   }
 
   // Find a user by ID and explicitly include password hash.
-  async findByIdWithPassword(
-    id: string,
-  ): Promise<User | null> {
+  async findByIdWithPassword(id: string): Promise<User | null> {
     return this.userRepository
       .createQueryBuilder('user')
       .addSelect('user.passwordHash')
@@ -330,9 +311,7 @@ export class UsersService {
       const existingUser = await this.findByEmail(email);
 
       if (existingUser && existingUser.id !== id) {
-        throw new ConflictException(
-          'Email is already registered',
-        );
+        throw new ConflictException('Email is already registered');
       }
 
       updateData.email = email;

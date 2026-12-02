@@ -346,7 +346,7 @@ export class MenteesService {
         fullName: `${mentee.firstName} ${mentee.lastName}`,
         email: mentee.email,
         phoneNumber: mentee.phoneNumber,
-        level: organization?.level,
+        //level: organization?.level,
         facilityId: organization?.facilityId,
         //level: mentee.organizationAssignments,
         status: mentee.status,

@@ -36,13 +36,19 @@ interface AuthenticatedRequest extends Request {
 @Roles(
   SystemModule.EMONC,
   EmoncRole.MENTOR,
-  EmoncRole.COUNTY_MENTOR_RH,
 )
 export class CohortModuleAssignmentsController {
   constructor(
     private readonly cohortModuleAssignmentsService: CohortModuleAssignmentsService,
   ) {}
 
+  // View all published modules available for cohort assignment
+  @Get('published-modules')
+  findPublishedModules() {
+    return this.cohortModuleAssignmentsService.findPublishedModules();
+  }
+
+  // Assign a published module to the mentor's cohort
   @Post(':cohortId/modules')
   assignModule(
     @Param('cohortId', ParseUUIDPipe) cohortId: string,
@@ -56,21 +62,27 @@ export class CohortModuleAssignmentsController {
     );
   }
 
+  // View modules assigned to a cohort
   @Get(':cohortId/modules')
   findByCohort(
     @Param('cohortId', ParseUUIDPipe) cohortId: string,
   ) {
-    return this.cohortModuleAssignmentsService.findByCohort(cohortId);
+    return this.cohortModuleAssignmentsService.findByCohort(
+      cohortId,
+    );
   }
 
+  // Remove a module assignment from the mentor's cohort
   @Delete(':cohortId/modules/:assignmentId')
   removeAssignment(
     @Param('cohortId', ParseUUIDPipe) cohortId: string,
     @Param('assignmentId', ParseUUIDPipe) assignmentId: string,
+    @Req() request: AuthenticatedRequest,
   ) {
     return this.cohortModuleAssignmentsService.removeAssignment(
       cohortId,
       assignmentId,
+      request.user.userId,
     );
   }
 }
