@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import {
+  Between,
   LessThan,
   LessThanOrEqual,
   Repository,
@@ -26,10 +27,12 @@ import {
 } from '../notifications/enums/notification.enum.js';
 
 import { RecommendationCompletionSubmission } from '../recommendation-activities/entities/recommendation-completion-submission.entity.js';
+import { RecommendationCompletionStatus } from '../recommendation-activities/enums/recommendation-completion-status.enum.js';
 import { CaseRecommendationAssignment } from '../recommendation-assignments/entities/case-recommendation-assignment.entity.js';
 import { RecommendationAssignmentStatus } from '../recommendation-assignments/enums/recommendation-assignment.enum.js';
 
 import { RecommendationEscalation } from './entities/recommendation-escalation.entity.js';
+import { EscalationMatrix } from './escalation-matrix/escalation-matrix.entity.js';
 import { AssignedEscalationResponseDto } from './dto/responses/assigned-escalation-response.dto.js';
 import { UnassignedEscalationResponseDto } from './dto/responses/unassigned-escalation-response.dto.js';
 import {
@@ -38,6 +41,9 @@ import {
 } from './enums/recommendation-escalation.enum.js';
 
 const COORDINATOR_ROLE = 'PCN_COORDINATOR';
+const DEFAULT_ACCEPTANCE_DAYS = 3;
+const DUE_REMINDER_DAYS = 7;
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 @Injectable()
 export class RecommendationEscalationsService {
@@ -56,10 +62,12 @@ export class RecommendationEscalationsService {
     @InjectRepository(UserRoleAssignment)
     private readonly userRoleAssignmentRepository: Repository<UserRoleAssignment>,
 
+    @InjectRepository(EscalationMatrix)
+    private readonly matrixRepository: Repository<EscalationMatrix>,
+
     private readonly recipients: NotificationRecipientsService,
     private readonly notifications: NotificationsService,
   ) {}
-
 
   // COMPLETION SUBMISSION NOTIFICATIONS
 
@@ -87,10 +95,9 @@ export class RecommendationEscalationsService {
         return;
       }
 
-      const chairs = await this.recipients.findFacilityRoleHolders(
-        facilityId,
-        ['FACILITY_CHAIR'],
-      );
+      const chairs = await this.recipients.findFacilityRoleHolders(facilityId, [
+        'FACILITY_CHAIR',
+      ]);
 
       const recipientIds = this.recipients.uniqueUserIds(chairs);
 
@@ -178,8 +185,12 @@ export class RecommendationEscalationsService {
 
   // SCHEDULED STAGES (invoked only by RecommendationEscalationSchedulerService)
 
+  /**
+   * Daily reminder from day 1 until accepted. After the facility's matrix
+   * days (default 3) the work moves to the PCN Coordinator.
+   */
   async processPendingAcceptanceAssignments(now: Date): Promise<void> {
-    const reminderCutoff = new Date(now.getTime() - 48 * 60 * 60 * 1000);
+    const reminderCutoff = new Date(now.getTime() - DAY_MS);
 
     const assignments = await this.assignmentRepository.find({
       where: {
@@ -191,13 +202,14 @@ export class RecommendationEscalationsService {
 
     for (const assignment of assignments) {
       try {
-        const ageInHours =
-          (now.getTime() - assignment.createdAt.getTime()) / (60 * 60 * 1000);
+        const days = await this.acceptanceDaysFor(assignment, now);
+        const ageInDays =
+          (now.getTime() - assignment.createdAt.getTime()) / DAY_MS;
 
-        await this.sendAcceptanceReminder(assignment);
-
-        if (ageInHours >= 72) {
-          await this.escalateUnaccepted(assignment, now);
+        if (ageInDays >= days) {
+          await this.escalateUnaccepted(assignment, now, days);
+        } else {
+          await this.sendAcceptanceReminder(assignment, now);
         }
       } catch (error) {
         this.logger.error(
@@ -208,6 +220,7 @@ export class RecommendationEscalationsService {
     }
   }
 
+  /** Past the due date: the work moves to the PCN Coordinator. */
   async processOverdueAssignments(now: Date): Promise<void> {
     const today = this.getNairobiDate(now);
 
@@ -221,6 +234,18 @@ export class RecommendationEscalationsService {
 
     for (const assignment of assignments) {
       try {
+        // Completion already submitted: leave it for the Chair to verify.
+        const pendingCompletion =
+          await this.completionSubmissionRepository.findOne({
+            where: {
+              assignmentId: assignment.id,
+              status: RecommendationCompletionStatus.PENDING,
+            },
+            select: { id: true },
+          });
+
+        if (pendingCompletion) continue;
+
         await this.escalateOverdue(assignment, now);
       } catch (error) {
         this.logger.error(
@@ -231,8 +256,9 @@ export class RecommendationEscalationsService {
     }
   }
 
+  /** Declined and not reassigned within the matrix days. */
   async processDeclinedAssignments(now: Date): Promise<void> {
-    const cutoff = new Date(now.getTime() - 72 * 60 * 60 * 1000);
+    const cutoff = new Date(now.getTime() - DAY_MS);
 
     const assignments = await this.assignmentRepository.find({
       where: {
@@ -244,7 +270,15 @@ export class RecommendationEscalationsService {
 
     for (const assignment of assignments) {
       try {
-        await this.escalateDeclined(assignment, now);
+        const days = await this.acceptanceDaysFor(assignment, now);
+        const ageInDays =
+          (now.getTime() -
+            (assignment.declinedAt?.getTime() ?? now.getTime())) /
+          DAY_MS;
+
+        if (ageInDays >= days) {
+          await this.escalateDeclined(assignment, now, days);
+        }
       } catch (error) {
         this.logger.error(
           `Failed to process declined assignment ${assignment.id}`,
@@ -254,10 +288,201 @@ export class RecommendationEscalationsService {
     }
   }
 
+  /** Daily reminder once the due date is within 7 days. */
+  async processDueDateReminders(now: Date): Promise<void> {
+    const today = this.getNairobiDate(now);
+    const horizon = this.getNairobiDate(
+      new Date(now.getTime() + DUE_REMINDER_DAYS * DAY_MS),
+    );
+
+    const assignments = await this.assignmentRepository.find({
+      where: {
+        status: RecommendationAssignmentStatus.ACTIVE,
+        dueDate: Between(today, horizon),
+      },
+      relations: { recommendation: { case: true }, responsibleUser: true },
+    });
+
+    for (const assignment of assignments) {
+      try {
+        const daysLeft = Math.round(
+          (Date.parse(`${assignment.dueDate}T00:00:00Z`) -
+            Date.parse(`${today}T00:00:00Z`)) /
+            DAY_MS,
+        );
+
+        await this.notifications.notify({
+          recipientUserId: assignment.responsibleUserId,
+          event: NotificationEvent.DUE_DATE_REMINDER,
+          title: 'Reminder: MPDSR recommendation due soon',
+          message: [
+            `Dear ${assignment.responsibleUser?.firstName ?? ''},`,
+            '',
+            daysLeft === 0
+              ? 'Your MPDSR recommendation is due today.'
+              : `Your MPDSR recommendation is due in ${daysLeft} day${daysLeft === 1 ? '' : 's'}.`,
+            '',
+            `Case number: ${assignment.recommendation.case.caseNumber}`,
+            `Recommendation: ${assignment.recommendation.recommendation}`,
+            `Implementation deadline: ${assignment.dueDate}`,
+            '',
+            'Please complete it and submit the evidence before the deadline.',
+          ].join('\n'),
+          resourceType: NotificationResourceType.ASSIGNMENT,
+          resourceId: assignment.id,
+          actionPath: NotificationLinks.assignment(assignment.id),
+          dedupeKey: `${assignment.id}:due:${today}`,
+        });
+      } catch (error) {
+        this.logger.error(
+          `Failed to send due date reminder for assignment ${assignment.id}`,
+          error instanceof Error ? error.stack : String(error),
+        );
+      }
+    }
+  }
+
+  /**
+   * Keeps open escalations with a working coordinator: when the current
+   * one is no longer active, the facility's matrix person takes over.
+   */
+  async processOpenEscalations(now: Date): Promise<void> {
+    const escalations = await this.escalationRepository.find({
+      where: { status: RecommendationEscalationStatus.OPEN },
+      relations: { assignment: { recommendation: { case: true } } },
+    });
+
+    for (const escalation of escalations) {
+      try {
+        const coordinator = await this.findMatrixCoordinator(
+          this.getResponsibleFacilityId(escalation.assignment),
+          now,
+        );
+
+        await this.reconcileCoordinator(
+          escalation,
+          coordinator ? [coordinator] : [],
+        );
+      } catch (error) {
+        this.logger.error(
+          `Failed to check the coordinator of escalation ${escalation.id}`,
+          error instanceof Error ? error.stack : String(error),
+        );
+      }
+    }
+  }
+
+  // ESCALATION MATRIX
+
+  /** The facility's matrix entry for today, if any. */
+  private async findMatrixRow(
+    facilityId: string | null,
+    now: Date,
+  ): Promise<EscalationMatrix | null> {
+    if (!facilityId) return null;
+
+    const today = this.getNairobiDate(now);
+
+    return this.matrixRepository
+      .createQueryBuilder('matrix')
+      .where('matrix.facilityId = :facilityId', { facilityId })
+      .andWhere('matrix.activeFrom <= :today', { today })
+      .andWhere('(matrix.activeTo IS NULL OR matrix.activeTo >= :today)', {
+        today,
+      })
+      .orderBy('matrix.activeFrom', 'DESC')
+      .getOne();
+  }
+
+  private async acceptanceDaysFor(
+    assignment: CaseRecommendationAssignment,
+    now: Date,
+  ): Promise<number> {
+    const row = await this.findMatrixRow(
+      this.getResponsibleFacilityId(assignment),
+      now,
+    );
+
+    return row?.acceptanceDays ?? DEFAULT_ACCEPTANCE_DAYS;
+  }
+
+  /** Active PCN Coordinator role holders, in any organisation scope. */
+  private coordinatorRoleQuery(manager: EntityManager, now: Date) {
+    return manager
+      .getRepository(UserRoleAssignment)
+      .createQueryBuilder('userRoleAssignment')
+      .innerJoin('userRoleAssignment.user', 'user')
+      .innerJoin('userRoleAssignment.role', 'role')
+      .where('role.code = :roleCode', { roleCode: COORDINATOR_ROLE })
+      .andWhere('role.isActive = :roleActive', { roleActive: true })
+      .andWhere('user.status = :activeStatus', {
+        activeStatus: AccountStatus.ACTIVE,
+      })
+      .andWhere('user.deletedAt IS NULL')
+      .andWhere('userRoleAssignment.revokedAt IS NULL')
+      .andWhere(
+        '(userRoleAssignment.expiresAt IS NULL OR userRoleAssignment.expiresAt > :now)',
+        { now },
+      );
+  }
+
+  /** The coordinator role assignment of the facility's matrix person. */
+  private async findMatrixCoordinator(
+    facilityId: string | null,
+    now: Date,
+  ): Promise<UserRoleAssignment | null> {
+    const row = await this.findMatrixRow(facilityId, now);
+    if (!row) return null;
+
+    return this.coordinatorRoleQuery(this.escalationRepository.manager, now)
+      .andWhere('userRoleAssignment.userId = :userId', {
+        userId: row.escalateToUserId,
+      })
+      .orderBy('userRoleAssignment.assignedAt', 'ASC')
+      .getOne();
+  }
+
+  /**
+   * Moves the work off the holder. Returns false when the assignment
+   * changed meanwhile (accepted, reassigned or completed).
+   */
+  private async markEscalated(
+    escalation: RecommendationEscalation,
+    from: RecommendationAssignmentStatus,
+  ): Promise<boolean> {
+    const result = await this.assignmentRepository.update(
+      { id: escalation.assignmentId, status: from },
+      { status: RecommendationAssignmentStatus.ESCALATED },
+    );
+
+    if ((result.affected ?? 0) > 0) return true;
+
+    const current = await this.assignmentRepository.findOne({
+      where: { id: escalation.assignmentId },
+      select: { id: true, status: true },
+    });
+
+    if (current?.status === RecommendationAssignmentStatus.ESCALATED) {
+      return true;
+    }
+
+    await this.escalationRepository.update(
+      { id: escalation.id, status: RecommendationEscalationStatus.OPEN },
+      {
+        status: RecommendationEscalationStatus.CANCELLED,
+        resolvedAt: new Date(),
+        resolutionReason: 'The assignment changed before it was escalated.',
+      },
+    );
+
+    return false;
+  }
+
   // ESCALATION STEPS
 
   private async sendAcceptanceReminder(
     assignment: CaseRecommendationAssignment,
+    now: Date,
   ): Promise<void> {
     await this.notifications.notify({
       recipientUserId: assignment.responsibleUserId,
@@ -272,18 +497,20 @@ export class RecommendationEscalationsService {
         `Recommendation: ${assignment.recommendation.recommendation}`,
         `Implementation deadline: ${assignment.dueDate}`,
         '',
-        'Please accept or decline this assignment.',
+        'Please accept it, or escalate or de-escalate it with a reason.',
       ].join('\n'),
       resourceType: NotificationResourceType.ASSIGNMENT,
       resourceId: assignment.id,
       actionPath: NotificationLinks.assignment(assignment.id),
-      dedupeKey: assignment.id,
+      // One reminder per day.
+      dedupeKey: `${assignment.id}:${this.getNairobiDate(now)}`,
     });
   }
 
   private async escalateUnaccepted(
     assignment: CaseRecommendationAssignment,
     now: Date,
+    days: number,
   ): Promise<void> {
     const escalation = await this.openEscalation(
       assignment,
@@ -292,19 +519,24 @@ export class RecommendationEscalationsService {
     );
     if (!escalation) return;
 
+    const moved = await this.markEscalated(
+      escalation,
+      RecommendationAssignmentStatus.PENDING_ACCEPTANCE,
+    );
+    if (!moved) return;
+
     await this.notifications.notify({
       recipientUserId: assignment.responsibleUserId,
       event: NotificationEvent.ACCEPTANCE_OVERDUE,
-      title: 'MPDSR assignment acceptance deadline missed',
+      title: 'MPDSR assignment moved to the PCN Coordinator',
       message: [
         `Dear ${assignment.responsibleUser?.firstName ?? ''},`,
         '',
-        'Your MPDSR recommendation assignment has passed its 72-hour acceptance deadline.',
+        `This MPDSR recommendation was not accepted within ${days} day${days === 1 ? '' : 's'}.`,
+        'It has been auto-escalated to the PCN Coordinator to reassign or action.',
         '',
         `Case number: ${assignment.recommendation.case.caseNumber}`,
         `Recommendation: ${assignment.recommendation.recommendation}`,
-        '',
-        'Please respond to the assignment.',
       ].join('\n'),
       resourceType: NotificationResourceType.ASSIGNMENT,
       resourceId: assignment.id,
@@ -315,15 +547,15 @@ export class RecommendationEscalationsService {
     await this.notifyCoordinator(
       escalation,
       NotificationEvent.UNACCEPTED_ESCALATED,
-      'MPDSR recommendation assignment requires attention',
+      'MPDSR recommendation auto-escalated to you',
       [
-        'An MPDSR recommendation assignment has not been accepted within 72 hours.',
+        `An MPDSR recommendation was not accepted within ${days} day${days === 1 ? '' : 's'}.`,
+        'Auto-escalated to PCN to reassign or action.',
         '',
         `Case number: ${assignment.recommendation.case.caseNumber}`,
         `Recommendation: ${assignment.recommendation.recommendation}`,
-        `Assigned to: ${this.displayName(assignment.responsibleUser)}`,
-        '',
-        'Please review the escalation and take the appropriate action.',
+        `Was assigned to: ${this.displayName(assignment.responsibleUser)}`,
+        `Implementation deadline: ${assignment.dueDate}`,
       ],
     );
   }
@@ -339,20 +571,25 @@ export class RecommendationEscalationsService {
     );
     if (!escalation) return;
 
+    const moved = await this.markEscalated(
+      escalation,
+      RecommendationAssignmentStatus.ACTIVE,
+    );
+    if (!moved) return;
+
     await this.notifications.notify({
       recipientUserId: assignment.responsibleUserId,
       event: NotificationEvent.IMPLEMENTATION_OVERDUE,
-      title: 'MPDSR recommendation implementation is overdue',
+      title: 'MPDSR recommendation overdue and moved to the PCN Coordinator',
       message: [
         `Dear ${assignment.responsibleUser?.firstName ?? ''},`,
         '',
-        'Your MPDSR recommendation assignment has passed its implementation deadline.',
+        'This MPDSR recommendation passed its implementation deadline.',
+        'It has been assigned to the PCN Coordinator, who will reassign it with a new completion date.',
         '',
         `Case number: ${assignment.recommendation.case.caseNumber}`,
         `Recommendation: ${assignment.recommendation.recommendation}`,
         `Implementation deadline: ${assignment.dueDate}`,
-        '',
-        'Please update the implementation progress.',
       ].join('\n'),
       resourceType: NotificationResourceType.ASSIGNMENT,
       resourceId: assignment.id,
@@ -363,16 +600,15 @@ export class RecommendationEscalationsService {
     await this.notifyCoordinator(
       escalation,
       NotificationEvent.IMPLEMENTATION_OVERDUE,
-      'MPDSR recommendation implementation overdue',
+      'Overdue MPDSR recommendation assigned to you',
       [
         'An MPDSR recommendation has passed its implementation deadline.',
+        'Please reassign it with a new completion date and a reason.',
         '',
         `Case number: ${assignment.recommendation.case.caseNumber}`,
         `Recommendation: ${assignment.recommendation.recommendation}`,
         `Responsible person: ${this.displayName(assignment.responsibleUser)}`,
         `Implementation deadline: ${assignment.dueDate}`,
-        '',
-        'Please review the overdue assignment.',
       ],
     );
   }
@@ -380,6 +616,7 @@ export class RecommendationEscalationsService {
   private async escalateDeclined(
     assignment: CaseRecommendationAssignment,
     now: Date,
+    days: number,
   ): Promise<void> {
     const escalation = await this.openEscalation(
       assignment,
@@ -388,19 +625,24 @@ export class RecommendationEscalationsService {
     );
     if (!escalation) return;
 
+    const moved = await this.markEscalated(
+      escalation,
+      RecommendationAssignmentStatus.DECLINED,
+    );
+    if (!moved) return;
+
     await this.notifyCoordinator(
       escalation,
       NotificationEvent.DECLINED_ASSIGNMENT_ESCALATED,
-      'MPDSR declined assignment requires coordinator attention',
+      'Declined MPDSR recommendation auto-escalated to you',
       [
-        'A declined MPDSR recommendation assignment has remained unresolved for 72 hours.',
+        `A declined MPDSR recommendation was not reassigned within ${days} day${days === 1 ? '' : 's'}.`,
+        'Auto-escalated to PCN to reassign or action.',
         '',
         `Case number: ${assignment.recommendation.case.caseNumber}`,
         `Recommendation: ${assignment.recommendation.recommendation}`,
         `Previously assigned to: ${this.displayName(assignment.responsibleUser)}`,
         `Reason for decline: ${assignment.declineReason ?? 'Not provided'}`,
-        '',
-        'Please follow up and assist with reassignment.',
       ],
     );
   }
@@ -411,8 +653,10 @@ export class RecommendationEscalationsService {
     type: RecommendationEscalationType,
     now: Date,
   ): Promise<RecommendationEscalation | null> {
-    const coordinators = await this.recipients.findActiveRoleHolders(
-      [COORDINATOR_ROLE],
+    // The facility's escalation matrix decides who receives it. With no
+    // matrix entry it stays unassigned for any coordinator to claim.
+    const coordinator = await this.findMatrixCoordinator(
+      this.getResponsibleFacilityId(assignment),
       now,
     );
 
@@ -420,7 +664,7 @@ export class RecommendationEscalationsService {
       assignment.id,
       type,
       now,
-      coordinators,
+      coordinator ? [coordinator] : [],
     );
   }
 
@@ -489,7 +733,7 @@ export class RecommendationEscalationsService {
 
   private async reconcileCoordinator(
     escalation: RecommendationEscalation,
-    _coordinators: UserRoleAssignment[],
+    coordinators: UserRoleAssignment[],
   ): Promise<RecommendationEscalation> {
     const result = await this.escalationRepository.manager.transaction(
       async (manager) => {
@@ -500,7 +744,10 @@ export class RecommendationEscalationsService {
           .where('escalation.id = :id', { id: escalation.id })
           .getOne();
 
-        if (!current || current.status !== RecommendationEscalationStatus.OPEN) {
+        if (
+          !current ||
+          current.status !== RecommendationEscalationStatus.OPEN
+        ) {
           return {
             escalation: current ?? escalation,
             previousRoleAssignmentId: null as string | null,
@@ -508,35 +755,19 @@ export class RecommendationEscalationsService {
           };
         }
 
-        // Re-query under the lock so stale scheduler data cannot
-        // overwrite a coordinator's successful claim.
+        // Keep the current coordinator while their role is still active,
+        // so a claim is never overwritten. Otherwise use the facility's
+        // escalation matrix person; with none, it waits to be claimed.
         const now = new Date();
-        const activeCoordinators = await manager
-          .getRepository(UserRoleAssignment)
-          .createQueryBuilder('userRoleAssignment')
-          .innerJoin('userRoleAssignment.user', 'user')
-          .innerJoin('userRoleAssignment.role', 'role')
-          .where('userRoleAssignment.organizationAssignmentId IS NULL')
-          .andWhere('role.code = :roleCode', { roleCode: COORDINATOR_ROLE })
-          .andWhere('role.isActive = :roleActive', { roleActive: true })
-          .andWhere('user.status = :activeStatus', {
-            activeStatus: AccountStatus.ACTIVE,
-          })
-          .andWhere('user.deletedAt IS NULL')
-          .andWhere('userRoleAssignment.revokedAt IS NULL')
-          .andWhere(
-            '(userRoleAssignment.expiresAt IS NULL OR userRoleAssignment.expiresAt > :now)',
-            { now },
-          )
-          .orderBy('userRoleAssignment.assignedAt', 'ASC')
-          .getMany();
+        const currentStillActive = current.coordinatorRoleAssignmentId
+          ? await this.coordinatorRoleQuery(manager, now)
+              .andWhere('userRoleAssignment.id = :roleAssignmentId', {
+                roleAssignmentId: current.coordinatorRoleAssignmentId,
+              })
+              .getOne()
+          : null;
 
-        const coordinator =
-          activeCoordinators.find(
-            (candidate) => candidate.id === current.coordinatorRoleAssignmentId,
-          ) ??
-          activeCoordinators[0] ??
-          null;
+        const coordinator = currentStillActive ?? coordinators[0] ?? null;
 
         const nextUserId = coordinator?.userId ?? null;
         const nextRoleAssignmentId = coordinator?.id ?? null;
@@ -756,14 +987,14 @@ export class RecommendationEscalationsService {
       if (chairAssignment) return;
     }
 
-    // PCN Coordinators have no organization scope. Their authority is
-    // limited to an open escalation assigned to their exact role assignment.
+    // PCN Coordinators may hold the role with or without an organisation
+    // scope. Their authority is limited to an open escalation assigned to
+    // their exact role assignment.
     const coordinatorAssignments = await roleAssignmentRepository
       .createQueryBuilder('ura')
       .innerJoin('ura.role', 'role')
       .innerJoin('ura.user', 'user')
       .where('ura.userId = :userId', { userId })
-      .andWhere('ura.organizationAssignmentId IS NULL')
       .andWhere('role.code = :roleCode', { roleCode: COORDINATOR_ROLE })
       .andWhere('role.isActive = :roleActive', { roleActive: true })
       .andWhere('user.status = :activeStatus', {
@@ -784,9 +1015,12 @@ export class RecommendationEscalationsService {
           status: RecommendationEscalationStatus.OPEN,
         })
         .andWhere('escalation.assignedCoordinatorUserId = :userId', { userId })
-        .andWhere('escalation.coordinatorRoleAssignmentId IN (:...roleAssignmentIds)', {
-          roleAssignmentIds: coordinatorAssignments.map((item) => item.id),
-        })
+        .andWhere(
+          'escalation.coordinatorRoleAssignmentId IN (:...roleAssignmentIds)',
+          {
+            roleAssignmentIds: coordinatorAssignments.map((item) => item.id),
+          },
+        )
         .getOne();
 
       if (escalation) return;
@@ -814,7 +1048,6 @@ export class RecommendationEscalationsService {
         .innerJoin('userRoleAssignment.user', 'user')
         .innerJoin('userRoleAssignment.role', 'role')
         .where('userRoleAssignment.userId = :userId', { userId })
-        .andWhere('userRoleAssignment.organizationAssignmentId IS NULL')
         .andWhere('role.code = :roleCode', { roleCode: COORDINATOR_ROLE })
         .andWhere('role.isActive = :roleActive', { roleActive: true })
         .andWhere('user.status = :activeStatus', {
@@ -831,7 +1064,7 @@ export class RecommendationEscalationsService {
 
       if (!coordinatorRoleAssignment) {
         throw new ForbiddenException(
-          'An active, unscoped PCN Coordinator role assignment is required to claim an escalation.',
+          'An active PCN Coordinator role assignment is required to claim an escalation.',
         );
       }
 
@@ -903,7 +1136,6 @@ export class RecommendationEscalationsService {
       .innerJoin('userRoleAssignment.user', 'user')
       .innerJoin('userRoleAssignment.role', 'role')
       .where('userRoleAssignment.userId = :userId', { userId })
-      .andWhere('userRoleAssignment.organizationAssignmentId IS NULL')
       .andWhere('role.code = :roleCode', { roleCode: COORDINATOR_ROLE })
       .andWhere('role.isActive = :roleActive', { roleActive: true })
       .andWhere('user.status = :activeStatus', {
@@ -919,7 +1151,7 @@ export class RecommendationEscalationsService {
 
     if (roleAssignments.length === 0) {
       throw new ForbiddenException(
-        'An active, unscoped PCN Coordinator role assignment is required.',
+        'An active PCN Coordinator role assignment is required.',
       );
     }
 
@@ -976,7 +1208,6 @@ export class RecommendationEscalationsService {
       .innerJoin('userRoleAssignment.user', 'user')
       .innerJoin('userRoleAssignment.role', 'role')
       .where('userRoleAssignment.userId = :userId', { userId })
-      .andWhere('userRoleAssignment.organizationAssignmentId IS NULL')
       .andWhere('role.code = :roleCode', { roleCode: COORDINATOR_ROLE })
       .andWhere('role.isActive = :roleActive', { roleActive: true })
       .andWhere('user.status = :activeStatus', {
@@ -992,7 +1223,7 @@ export class RecommendationEscalationsService {
 
     if (!coordinatorRoleAssignment) {
       throw new ForbiddenException(
-        'An active, unscoped PCN Coordinator role assignment is required to view available escalations.',
+        'An active PCN Coordinator role assignment is required to view available escalations.',
       );
     }
 
