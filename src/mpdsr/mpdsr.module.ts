@@ -12,6 +12,7 @@ import { RecommendationEscalationsModule } from './recommendation-escalations/re
 import { RecommendationActivitiesModule } from './recommendation-activities/recommendation-activities.module.js';
 import { ApprovalsModule } from './approvals/approvals.module.js';
 import { NotificationsModule } from './notifications/notifications.module.js';
+import { ReportsModule } from './reports/reports.module.js';
 
 @Module({
   imports: [
@@ -26,6 +27,7 @@ import { NotificationsModule } from './notifications/notifications.module.js';
     RecommendationActivitiesModule,
     ApprovalsModule,
     NotificationsModule,
+    ReportsModule,
   ],
 })
 export class MpdsrModule {}

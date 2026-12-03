@@ -27,7 +27,6 @@ export class RecommendationsService {
    * Creates a recommendation submitted by the original case reporter.
    *
    * Reporter recommendations can only be added while the case is DRAFT.
-   * Chair recommendations are handled through ReviewsService.
    */
   async create(
     caseId: string,

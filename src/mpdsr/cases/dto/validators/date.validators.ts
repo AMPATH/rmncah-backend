@@ -124,8 +124,6 @@ export class IsSameOrAfterDateConstraint implements ValidatorConstraintInterface
       relatedProperty
     ];
 
-    // Important for PATCH requests: the related property may
-    // not be included in a partial update.
     if (relatedDate === undefined || relatedDate === null) {
       return true;
     }
@@ -160,7 +158,6 @@ export function IsSameOrAfterDate(
   };
 }
 
-
 /**
  * Validate a perinatal death date against the parent Case dateOfBirth.
  * Applied to CreateCaseDto.details because the two dates belong to
@@ -170,9 +167,7 @@ export function IsSameOrAfterDate(
   name: 'isPerinatalDeathDateOnOrAfterBirthDate',
   async: false,
 })
-export class IsPerinatalDeathDateOnOrAfterBirthDateConstraint
-  implements ValidatorConstraintInterface
-{
+export class IsPerinatalDeathDateOnOrAfterBirthDateConstraint implements ValidatorConstraintInterface {
   validate(details: unknown, args: ValidationArguments): boolean {
     if (!details || typeof details !== 'object') {
       return true;

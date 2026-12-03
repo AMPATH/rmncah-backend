@@ -25,9 +25,7 @@ export interface NotifyInput {
   resourceType?: NotificationResourceType;
   resourceId?: string;
   actionPath?: string;
-  /** Same (recipient, event, dedupeKey) is only ever created once. */
   dedupeKey?: string;
-  /** Defaults to true. */
   sendEmail?: boolean;
 }
 

@@ -82,7 +82,6 @@ export class RecommendationEscalationNotification {
   status: RecommendationEscalationNotificationStatus;
 
   // A claim token ensures only the worker holding the current claim
-  // can complete or fail this notification attempt.
   @Column({ type: 'varchar', length: 36, nullable: true })
   claimToken: string | null;
 
