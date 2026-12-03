@@ -38,7 +38,7 @@ export class EscalationMatrixController {
   @Get()
   @ApiOperation({ summary: 'List escalation matrix entries' })
   @ApiQuery({ name: 'facilityId', required: false })
-  @RequirePermissions(SystemModule.MPDSR, 'mpdsr.escalation_matrix.read')
+  @RequirePermissions(SystemModule.PLATFORM, 'platform.escalation_matrix.read')
   findAll(
     @Query('facilityId', new ParseUUIDPipe({ optional: true }))
     facilityId?: string,
@@ -48,7 +48,7 @@ export class EscalationMatrixController {
 
   @Post()
   @ApiOperation({ summary: 'Create an escalation matrix entry for a facility' })
-  @RequirePermissions(SystemModule.MPDSR, 'mpdsr.escalation_matrix.manage')
+  @RequirePermissions(SystemModule.PLATFORM, 'platform.escalation_matrix.manage')
   create(
     @Body() dto: CreateEscalationMatrixDto,
     @CurrentUser() user: AuthenticatedUser,
@@ -58,7 +58,7 @@ export class EscalationMatrixController {
 
   @Patch(':id')
   @ApiOperation({ summary: 'Update or end an escalation matrix entry' })
-  @RequirePermissions(SystemModule.MPDSR, 'mpdsr.escalation_matrix.manage')
+  @RequirePermissions(SystemModule.PLATFORM, 'platform.escalation_matrix.manage')
   update(
     @Param('id', new ParseUUIDPipe()) id: string,
     @Body() dto: UpdateEscalationMatrixDto,
