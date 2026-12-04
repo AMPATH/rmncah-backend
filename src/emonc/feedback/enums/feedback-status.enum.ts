@@ -1,0 +1,6 @@
+export enum FeedbackStatus {
+  SUBMITTED = 'SUBMITTED',
+  UNDER_REVIEW = 'UNDER_REVIEW',
+  RESPONDED = 'RESPONDED',
+  CLOSED = 'CLOSED',
+}

@@ -11,6 +11,7 @@ import { UserRoleAssignment } from '../shared/rbac/user-role-assignments/entitie
 import { RolesGuard } from '../shared/rbac/roles/guards/roles.guard.js';
 import { ProgressModule } from './progress/progress.module.js';
 import { SiteAssessmentsModule } from './site-assessments/site-assessments.module.js';
+import { FeedbackModule } from './feedback/feedback.module.js';
 
 @Module({
   imports: [
@@ -22,6 +23,7 @@ import { SiteAssessmentsModule } from './site-assessments/site-assessments.modul
     RbacModule,
     ModulesModule,
     SiteAssessmentsModule,
+    FeedbackModule,
   ],
   controllers: [],
   providers: [RolesGuard],
