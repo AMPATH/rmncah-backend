@@ -1,3 +1,4 @@
+
 import {
   ArgumentsHost,
   Catch,
@@ -51,6 +52,13 @@ export class HttpExceptionFilter implements ExceptionFilter {
       ? responseBody.message
       : undefined;
 
+    // Preserve structured assessment validation diagnostics.
+    const incompleteSections = Array.isArray(
+      responseBody.incompleteSections,
+    )
+      ? responseBody.incompleteSections
+      : undefined;
+
     const message =
       statusCode >= 500
         ? 'Internal server error'
@@ -80,6 +88,7 @@ export class HttpExceptionFilter implements ExceptionFilter {
     }
 
     const headerRequestId = request.headers?.['x-request-id'];
+
     const requestId = Array.isArray(headerRequestId)
       ? headerRequestId[0]
       : headerRequestId;
@@ -92,6 +101,9 @@ export class HttpExceptionFilter implements ExceptionFilter {
       error,
       ...(validationMessages
         ? { details: validationMessages }
+        : {}),
+      ...(incompleteSections !== undefined
+        ? { incompleteSections }
         : {}),
       timestamp: new Date().toISOString(),
       path: request.url ?? '',

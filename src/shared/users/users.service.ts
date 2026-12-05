@@ -224,6 +224,8 @@ export class UsersService {
           userId: newUser.id,
           level: OrganizationLevel.FACILITY,
           facilityId,
+          // Start one minute ago, so the role check never sees a "future" start date.
+          startDate: new Date(Date.now() - 60_000).toISOString(),
         };
 
         const facilityAssignment =

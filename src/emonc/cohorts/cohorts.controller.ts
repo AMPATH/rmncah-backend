@@ -1,4 +1,3 @@
-
 import {
   Controller,
   Get,
@@ -7,6 +6,7 @@ import {
   Body,
   Param,
   ParseUUIDPipe,
+  UseGuards,
 } from '@nestjs/common';
 
 import { CohortsService } from './cohorts.service.js';
@@ -15,17 +15,26 @@ import { CreateCohortDto } from './dto/create-cohort.dto.js';
 import { UpdateCohortDto } from './dto/update-cohort.dto.js';
 import { UpdateCohortStatusDto } from './dto/update-cohort-status.dto.js';
 import { AddMenteeDto } from './dto/add-mentee.dto.js';
+import { RequirePermissions } from '../../shared/rbac/authorization/decorators/permissions.decorator.js';
+import { CurrentUser } from '../../auth/decorators/current-user.decorator.js';
+import { SystemModule } from '../../shared/rbac/enum/system-module.enum.js';
+import { PermissionsGuard } from '../../shared/rbac/authorization/guards/permissions.guard.js';
+// CHECK these two paths against your project
+import { EmailService } from '../../shared/email/email.service.js';
+import type { AuthenticatedUser } from '../../auth/interfaces/authenticated-user.interface.js';
 
 @Controller('emonc/cohorts')
+@UseGuards(PermissionsGuard)
 export class CohortsController {
-  constructor(
-    private readonly cohortsService: CohortsService,
-  ) {}
+  constructor(private readonly cohortsService: CohortsService) {}
 
-  // CREATE COHORT
+  // CREATE COHORT (the logged-in user becomes the mentor)
   @Post()
-  create(@Body() dto: CreateCohortDto) {
-    return this.cohortsService.create(dto);
+  create(
+    @Body() dto: CreateCohortDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.cohortsService.create({ ...dto, mentorId: user.id });
   }
 
   // GET ALL COHORTS
@@ -34,84 +43,99 @@ export class CohortsController {
     return this.cohortsService.findAll();
   }
 
-  // mentee's cohort membership history
-  
+  // GET MY COHORTS (must stay above ':id')
+  @Get('mine')
+  findMine(@CurrentUser() user: AuthenticatedUser) {
+    return this.cohortsService.findMine(user.id);
+  }
+
+  // MENTEE'S COHORT MEMBERSHIP HISTORY
   @Get('mentees/:menteeId/history')
   findMenteeMembershipHistory(
     @Param('menteeId', ParseUUIDPipe) menteeId: string,
   ) {
-    return this.cohortsService.findMenteeMembershipHistory(
-      menteeId,
-    );
+    return this.cohortsService.findMenteeMembershipHistory(menteeId);
   }
 
-  // find one cohort by cohortId
+  // GET ONE COHORT
   @Get(':id')
-  findOne(
-    @Param('id', ParseUUIDPipe) id: string,
-  ) {
+  findOne(@Param('id', ParseUUIDPipe) id: string) {
     return this.cohortsService.findOne(id);
   }
 
-  // updating cohort details
+  // UPDATE COHORT DETAILS
   @Patch(':id')
-  update(
+  async update(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateCohortDto,
+    @CurrentUser() user: AuthenticatedUser,
   ) {
+    await this.cohortsService.assertOwner(id, user.id);
     return this.cohortsService.update(id, dto);
   }
 
   // UPDATE COHORT STATUS
   @Patch(':id/status')
-  updateStatus(
+  async updateStatus(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateCohortStatusDto,
+    @CurrentUser() user: AuthenticatedUser,
   ) {
+    await this.cohortsService.assertOwner(id, user.id);
     return this.cohortsService.updateStatus(id, dto.status);
   }
 
   // ADD MENTEE TO COHORT
   @Post(':id/mentees')
+  @RequirePermissions(SystemModule.EMONC, 'emonc.mentees.invite')
   addMentee(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: AddMenteeDto,
+    @CurrentUser() user: AuthenticatedUser,
   ) {
-    return this.cohortsService.addMentee(id, dto);
+    return this.cohortsService.addMentee(id, dto, user.id);
   }
 
-  // GET MENTEES IN A SPECIFIC COHORT
+  // GET MENTEES IN A COHORT
   @Get(':id/mentees')
-  findCohortMentees(
+  async findCohortMentees(
     @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: AuthenticatedUser,
   ) {
+    await this.cohortsService.assertOwner(id, user.id);
     return this.cohortsService.findCohortMentees(id);
   }
 
   // PAUSE A MENTEE'S MEMBERSHIP
   @Patch(':id/mentees/:menteeId/pause')
-  pauseMentee(
+  async pauseMentee(
     @Param('id', ParseUUIDPipe) id: string,
     @Param('menteeId', ParseUUIDPipe) menteeId: string,
+    @CurrentUser() user: AuthenticatedUser,
   ) {
+    await this.cohortsService.assertOwner(id, user.id);
     return this.cohortsService.pauseMentee(id, menteeId);
   }
 
   // RESUME A MENTEE'S MEMBERSHIP
   @Patch(':id/mentees/:menteeId/resume')
-  resumeMentee(
+  async resumeMentee(
     @Param('id', ParseUUIDPipe) id: string,
     @Param('menteeId', ParseUUIDPipe) menteeId: string,
+    @CurrentUser() user: AuthenticatedUser,
   ) {
+    await this.cohortsService.assertOwner(id, user.id);
     return this.cohortsService.resumeMentee(id, menteeId);
   }
 
   // REMOVE A MENTEE FROM A COHORT
   @Patch(':id/mentees/:menteeId/remove')
-  removeMentee(
+  async removeMentee(
     @Param('id', ParseUUIDPipe) id: string,
     @Param('menteeId', ParseUUIDPipe) menteeId: string,
+    @CurrentUser() user: AuthenticatedUser,
   ) {
+    await this.cohortsService.assertOwner(id, user.id);
     return this.cohortsService.removeMentee(id, menteeId);
   }
 }

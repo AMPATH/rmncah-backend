@@ -31,14 +31,14 @@ export class SectionProgress {
 
   // Links this section progress to the mentee's overall progress.
   @Column({
-    type: 'char',
+    type: 'varchar',
     length: 36,
   })
   progressId: string;
 
  //
   @Column({
-    type: 'char',
+    type: 'varchar',
     length: 36,
   })
   moduleSectionId: string;

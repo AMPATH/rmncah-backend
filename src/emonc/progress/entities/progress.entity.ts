@@ -33,14 +33,14 @@ export class Progress {
 
   // Mentee whose progress is being tracked.
   @Column({
-    type: 'char',
+    type: 'varchar',
     length: 36,
   })
   menteeId: string;
 
   // Cohort-module assignment being tracked.
   @Column({
-    type: 'char',
+    type: 'varchar',
     length: 36,
   })
   assignmentId: string;
