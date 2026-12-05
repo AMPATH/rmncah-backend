@@ -14,7 +14,9 @@ export type RbacAuditAction =
   | 'PERMISSIONS_REVOKED'
   | 'PERMISSIONS_REPLACED'
   | 'ROLE_ASSIGNED'
-  | 'ROLE_REVOKED';
+  | 'ROLE_REVOKED'
+  | 'USER_PERMISSION_GRANTED'
+  | 'USER_PERMISSION_REVOKED';
 
 export type RbacAuditLogWithActor = RbacAuditLog & {
   actor: {
@@ -27,7 +29,10 @@ export type RbacAuditLogWithActor = RbacAuditLog & {
 export interface RbacAuditEntry {
   actorUserId: string | null;
   action: RbacAuditAction;
-  entityType: 'ROLE' | 'USER_ROLE_ASSIGNMENT';
+  entityType:
+    | 'ROLE'
+    | 'USER_ROLE_ASSIGNMENT'
+    | 'USER_PERMISSION_ASSIGNMENT';
   entityId: string;
   details?: Record<string, unknown>;
 }
