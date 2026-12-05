@@ -38,6 +38,6 @@ import { PdfExportService } from './exports/pdf-export.service.js';
     ExcelExportService,
     PdfExportService,
   ],
-  exports: [ReportsService],
+  exports: [ReportsService, ReportScopeService],
 })
 export class ReportsModule {}
