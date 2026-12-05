@@ -1,58 +1,88 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { Test, TestingModule } from '@nestjs/testing';
-import { getRepositoryToken } from '@nestjs/typeorm';
-import { NotFoundException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
+import type { Repository } from 'typeorm';
 
 import { RolePermissionsService } from './role-permissions.service.js';
 import { RolePermission } from './entities/role-permission.entity.js';
 import { Role } from '../roles/entities/role.entity.js';
 import { Permission } from '../permissions/entities/permission.entity.js';
+import { RbacAuditService } from '../audit/rbac-audit.service.js';
+import { SystemModule } from '../enum/system-module.enum.js';
 
 describe('RolePermissionsService', () => {
   let service: RolePermissionsService;
 
-  // Mock repositories to avoid connecting to the database.
-  const mockRolePermissionRepository = {
-    find: vi.fn(),
-    create: vi.fn((data) => data),
-    save: vi.fn(),
-    delete: vi.fn(),
+  let rolePermissionRepository: {
+    find: ReturnType<typeof vi.fn>;
+    manager: { transaction: ReturnType<typeof vi.fn> };
+  };
+  let roleRepository: { findOne: ReturnType<typeof vi.fn> };
+  let permissionRepository: Record<string, never>;
+  let audit: { record: ReturnType<typeof vi.fn> };
+
+  // Repositories handed out by the transaction manager.
+  let txRoles: { findOne: ReturnType<typeof vi.fn> };
+  let txPermissions: { find: ReturnType<typeof vi.fn> };
+  let txLinks: {
+    find: ReturnType<typeof vi.fn>;
+    create: ReturnType<typeof vi.fn>;
+    save: ReturnType<typeof vi.fn>;
+    delete: ReturnType<typeof vi.fn>;
+  };
+  let mockManager: { getRepository: ReturnType<typeof vi.fn> };
+
+  const role = {
+    id: 'role-id',
+    code: 'FACILITY_CHAIR',
+    module: SystemModule.MPDSR,
   };
 
-  const mockRoleRepository = {
-    findOne: vi.fn(),
+  const permission = {
+    id: 'permission-id',
+    code: 'mpdsr.cases.read',
+    module: SystemModule.MPDSR,
   };
 
-  const mockPermissionRepository = {
-    find: vi.fn(),
-  };
+  const assignments = [{ roleId: 'role-id', permissionId: 'permission-id' }];
 
-  beforeEach(async () => {
-    const module: TestingModule = await Test.createTestingModule({
-      providers: [
-        RolePermissionsService,
-        {
-          provide: getRepositoryToken(RolePermission),
-          useValue: mockRolePermissionRepository,
-        },
-        {
-          provide: getRepositoryToken(Role),
-          useValue: mockRoleRepository,
-        },
-        {
-          provide: getRepositoryToken(Permission),
-          useValue: mockPermissionRepository,
-        },
-      ],
-    }).compile();
+  beforeEach(() => {
+    txRoles = { findOne: vi.fn().mockResolvedValue(role) };
+    txPermissions = { find: vi.fn().mockResolvedValue([permission]) };
+    txLinks = {
+      find: vi.fn().mockResolvedValue([]),
+      create: vi.fn((value: unknown) => value),
+      save: vi.fn(),
+      delete: vi.fn().mockResolvedValue({ affected: 1 }),
+    };
 
-    service = module.get<RolePermissionsService>(RolePermissionsService);
+    const repositories = new Map<unknown, unknown>([
+      [Role, txRoles],
+      [Permission, txPermissions],
+      [RolePermission, txLinks],
+    ]);
 
-    // Reset mocks before every test.
-    vi.resetAllMocks();
+    mockManager = {
+      getRepository: vi.fn((entity: unknown) => repositories.get(entity)),
+    };
 
-    // Restore the create mock implementation after resetting.
-    mockRolePermissionRepository.create.mockImplementation((data) => data);
+    rolePermissionRepository = {
+      find: vi.fn().mockResolvedValue(assignments),
+      manager: {
+        transaction: vi.fn((callback: (manager: unknown) => unknown) =>
+          callback(mockManager),
+        ),
+      },
+    };
+    roleRepository = { findOne: vi.fn().mockResolvedValue(role) };
+    permissionRepository = {};
+    audit = { record: vi.fn().mockResolvedValue(undefined) };
+
+    service = new RolePermissionsService(
+      rolePermissionRepository as unknown as Repository<RolePermission>,
+      roleRepository as unknown as Repository<Role>,
+      permissionRepository as unknown as Repository<Permission>,
+      audit as unknown as RbacAuditService,
+    );
   });
 
   describe('initialization', () => {
@@ -63,273 +93,187 @@ describe('RolePermissionsService', () => {
 
   describe('findRolePermissions', () => {
     it('should return permissions assigned to a role', async () => {
-      const role = { id: 'role-id' };
-
-      const assignments = [
-        { roleId: 'role-id', permissionId: 'permission-id' },
-      ];
-
-      mockRoleRepository.findOne.mockResolvedValue(role);
-
-      mockRolePermissionRepository.find.mockResolvedValue(assignments);
-
       await expect(service.findRolePermissions('role-id')).resolves.toEqual(
         assignments,
       );
 
-      expect(mockRolePermissionRepository.find).toHaveBeenCalledWith({
+      expect(rolePermissionRepository.find).toHaveBeenCalledWith({
         where: { roleId: 'role-id' },
         relations: { permission: true },
       });
     });
 
     it('should throw NotFoundException when the role does not exist', async () => {
-      mockRoleRepository.findOne.mockResolvedValue(null);
+      roleRepository.findOne.mockResolvedValue(null);
 
-      await expect(
-        service.findRolePermissions('role-id'),
-      ).rejects.toThrow(NotFoundException);
+      await expect(service.findRolePermissions('role-id')).rejects.toThrow(
+        NotFoundException,
+      );
 
-      expect(mockRolePermissionRepository.find).not.toHaveBeenCalled();
+      expect(rolePermissionRepository.find).not.toHaveBeenCalled();
     });
   });
 
   describe('assignPermissions', () => {
-    it('should assign new permissions to a role', async () => {
-      const role = {
-        id: 'role-id',
-        code: 'FACILITY_CHAIR',
-        module: 'MPDSR',
-      };
+    it('should assign new permissions and record an audit entry', async () => {
+      const result = await service.assignPermissions(
+        'role-id',
+        { permissionIds: ['permission-id'] },
+        'admin-1',
+      );
 
-      const permission = {
-        id: 'permission-id',
-        code: 'mpdsr.cases.read',
-        module: 'MPDSR',
-      };
-
-      const assignments = [
-        { roleId: 'role-id', permissionId: 'permission-id' },
-      ];
-
-      mockRoleRepository.findOne.mockResolvedValue(role);
-
-      mockPermissionRepository.find.mockResolvedValue([permission]);
-
-      mockRolePermissionRepository.find
-        .mockResolvedValueOnce([])
-        .mockResolvedValueOnce(assignments);
-
-      mockRolePermissionRepository.save.mockResolvedValue(assignments);
-
-      await expect(
-        service.assignPermissions('role-id', {
-          permissionIds: ['permission-id'],
-        }),
-      ).resolves.toEqual(assignments);
-
-      expect(mockRolePermissionRepository.create).toHaveBeenCalledWith({
+      expect(result).toEqual(assignments);
+      expect(txLinks.create).toHaveBeenCalledWith({
         roleId: 'role-id',
         permissionId: 'permission-id',
       });
-
-      expect(mockRolePermissionRepository.save).toHaveBeenCalledTimes(1);
-    });
-
-    it('should throw when the role does not exist', async () => {
-      mockRoleRepository.findOne.mockResolvedValue(null);
-
-      await expect(
-        service.assignPermissions('role-id', {
-          permissionIds: ['permission-id'],
-        }),
-      ).rejects.toThrow(NotFoundException);
-
-      expect(mockPermissionRepository.find).not.toHaveBeenCalled();
-    });
-
-    it('should throw when no permission IDs are supplied', async () => {
-      mockRoleRepository.findOne.mockResolvedValue({
-        id: 'role-id',
-        code: 'FACILITY_CHAIR',
-        module: 'MPDSR',
-      });
-
-      await expect(
-        service.assignPermissions('role-id', {
-          permissionIds: [],
-        }),
-      ).rejects.toThrow('At least one permission must be supplied.');
-
-      expect(mockPermissionRepository.find).not.toHaveBeenCalled();
-    });
-
-    it('should throw when a permission does not exist', async () => {
-      mockRoleRepository.findOne.mockResolvedValue({
-        id: 'role-id',
-        code: 'FACILITY_CHAIR',
-        module: 'MPDSR',
-      });
-
-      mockPermissionRepository.find.mockResolvedValue([]);
-
-      await expect(
-        service.assignPermissions('role-id', {
-          permissionIds: ['permission-id'],
-        }),
-      ).rejects.toThrow(NotFoundException);
-
-      expect(mockRolePermissionRepository.save).not.toHaveBeenCalled();
-    });
-
-    it('should reject permissions belonging to another module', async () => {
-      mockRoleRepository.findOne.mockResolvedValue({
-        id: 'role-id',
-        code: 'FACILITY_CHAIR',
-        module: 'MPDSR',
-      });
-
-      mockPermissionRepository.find.mockResolvedValue([
-        {
-          id: 'permission-id',
-          code: 'emonc.modules.read',
-          module: 'EMONC',
-        },
-      ]);
-
-      await expect(
-        service.assignPermissions('role-id', {
-          permissionIds: ['permission-id'],
-        }),
-      ).rejects.toThrow(/cannot receive permissions from another module/);
-
-      expect(mockRolePermissionRepository.save).not.toHaveBeenCalled();
-    });
-
-    it('should ignore duplicate permission IDs in the request', async () => {
-      const role = {
-        id: 'role-id',
-        code: 'FACILITY_CHAIR',
-        module: 'MPDSR',
-      };
-
-      const permission = {
-        id: 'permission-id',
-        code: 'mpdsr.cases.read',
-        module: 'MPDSR',
-      };
-
-      const assignments = [
+      expect(txLinks.save).toHaveBeenCalledTimes(1);
+      expect(txLinks.save).toHaveBeenCalledWith([
         { roleId: 'role-id', permissionId: 'permission-id' },
-      ];
-
-      mockRoleRepository.findOne.mockResolvedValue(role);
-
-      mockPermissionRepository.find.mockResolvedValue([permission]);
-
-      mockRolePermissionRepository.find
-        .mockResolvedValueOnce([])
-        .mockResolvedValueOnce(assignments);
-
-      mockRolePermissionRepository.save.mockResolvedValue(assignments);
-
-      await service.assignPermissions('role-id', {
-        permissionIds: [
-          'permission-id',
-          'permission-id',
-        ],
-      });
-
-      expect(mockPermissionRepository.find).toHaveBeenCalledWith({
-        where: {
-          id: expect.anything(),
+      ]);
+      expect(audit.record).toHaveBeenCalledWith(
+        {
+          actorUserId: 'admin-1',
+          action: 'PERMISSIONS_GRANTED',
+          entityType: 'ROLE',
+          entityId: 'role-id',
+          details: { permissionIds: ['permission-id'] },
         },
-      });
-
-      expect(mockRolePermissionRepository.create).toHaveBeenCalledTimes(1);
-
-      expect(mockRolePermissionRepository.save).toHaveBeenCalledTimes(1);
+        mockManager,
+      );
     });
 
-    it('should not create duplicate permission assignments', async () => {
-      const existing = [
-        { roleId: 'role-id', permissionId: 'permission-id' },
-      ];
-
-      mockRoleRepository.findOne.mockResolvedValue({
-        id: 'role-id',
-        code: 'FACILITY_CHAIR',
-        module: 'MPDSR',
-      });
-
-      mockPermissionRepository.find.mockResolvedValue([
-        {
-          id: 'permission-id',
-          code: 'mpdsr.cases.read',
-          module: 'MPDSR',
-        },
-      ]);
-
-      mockRolePermissionRepository.find
-        .mockResolvedValueOnce(existing)
-        .mockResolvedValueOnce(existing);
-
+    it('should record a null actor when none is supplied', async () => {
       await service.assignPermissions('role-id', {
         permissionIds: ['permission-id'],
       });
 
-      expect(mockRolePermissionRepository.save).not.toHaveBeenCalled();
+      expect(audit.record).toHaveBeenCalledWith(
+        expect.objectContaining({ actorUserId: null }),
+        mockManager,
+      );
+    });
+
+    it('should throw when the role does not exist', async () => {
+      txRoles.findOne.mockResolvedValue(null);
+
+      await expect(
+        service.assignPermissions('role-id', {
+          permissionIds: ['permission-id'],
+        }),
+      ).rejects.toThrow(NotFoundException);
+
+      expect(txPermissions.find).not.toHaveBeenCalled();
+      expect(audit.record).not.toHaveBeenCalled();
+    });
+
+    it('should throw when no permission IDs are supplied', async () => {
+      await expect(
+        service.assignPermissions('role-id', { permissionIds: [] }),
+      ).rejects.toThrow('At least one permission must be supplied.');
+
+      expect(
+        rolePermissionRepository.manager.transaction,
+      ).not.toHaveBeenCalled();
+      expect(txPermissions.find).not.toHaveBeenCalled();
+    });
+
+    it('should throw when a permission does not exist', async () => {
+      txPermissions.find.mockResolvedValue([]);
+
+      await expect(
+        service.assignPermissions('role-id', {
+          permissionIds: ['permission-id'],
+        }),
+      ).rejects.toThrow(NotFoundException);
+
+      expect(txLinks.save).not.toHaveBeenCalled();
+      expect(audit.record).not.toHaveBeenCalled();
+    });
+
+    it('should reject permissions belonging to another module', async () => {
+      txPermissions.find.mockResolvedValue([
+        {
+          id: 'permission-id',
+          code: 'emonc.modules.read',
+          module: SystemModule.EMONC,
+        },
+      ]);
+
+      await expect(
+        service.assignPermissions('role-id', {
+          permissionIds: ['permission-id'],
+        }),
+      ).rejects.toThrow(BadRequestException);
+
+      expect(txLinks.save).not.toHaveBeenCalled();
+      expect(audit.record).not.toHaveBeenCalled();
+    });
+
+    it('should ignore duplicate permission IDs in the request', async () => {
+      await service.assignPermissions('role-id', {
+        permissionIds: ['permission-id', 'permission-id'],
+      });
+
+      expect(txLinks.create).toHaveBeenCalledTimes(1);
+      expect(txLinks.save).toHaveBeenCalledWith([
+        { roleId: 'role-id', permissionId: 'permission-id' },
+      ]);
+    });
+
+    it('should not create duplicate permission assignments', async () => {
+      txLinks.find.mockResolvedValue([
+        { roleId: 'role-id', permissionId: 'permission-id' },
+      ]);
+
+      const result = await service.assignPermissions('role-id', {
+        permissionIds: ['permission-id'],
+      });
+
+      expect(result).toEqual(assignments);
+      expect(txLinks.save).not.toHaveBeenCalled();
+      expect(audit.record).not.toHaveBeenCalled();
     });
   });
 
   describe('removePermission', () => {
-    it('should remove a permission assignment', async () => {
-      mockRoleRepository.findOne.mockResolvedValue({
-        id: 'role-id',
-      });
+    it('should remove a permission assignment and record an audit entry', async () => {
+      await service.removePermission('role-id', 'permission-id', 'admin-1');
 
-      mockRolePermissionRepository.delete.mockResolvedValue({
-        affected: 1,
-      });
-
-      await expect(
-        service.removePermission('role-id', 'permission-id'),
-      ).resolves.toBeUndefined();
-
-      expect(mockRoleRepository.findOne).toHaveBeenCalledWith({
-        where: { id: 'role-id' },
-      });
-
-      expect(mockRolePermissionRepository.delete).toHaveBeenCalledWith({
+      expect(txLinks.delete).toHaveBeenCalledWith({
         roleId: 'role-id',
         permissionId: 'permission-id',
       });
+      expect(audit.record).toHaveBeenCalledWith(
+        {
+          actorUserId: 'admin-1',
+          action: 'PERMISSIONS_REVOKED',
+          entityType: 'ROLE',
+          entityId: 'role-id',
+          details: { permissionIds: ['permission-id'] },
+        },
+        mockManager,
+      );
     });
 
     it('should throw when the role does not exist', async () => {
-      mockRoleRepository.findOne.mockResolvedValue(null);
+      txRoles.findOne.mockResolvedValue(null);
 
       await expect(
         service.removePermission('role-id', 'permission-id'),
-      ).rejects.toThrow('Role not found.');
+      ).rejects.toThrow(NotFoundException);
 
-      expect(mockRolePermissionRepository.delete).not.toHaveBeenCalled();
+      expect(txLinks.delete).not.toHaveBeenCalled();
     });
 
     it('should throw when the permission assignment does not exist', async () => {
-      mockRoleRepository.findOne.mockResolvedValue({
-        id: 'role-id',
-      });
-
-      mockRolePermissionRepository.delete.mockResolvedValue({
-        affected: 0,
-      });
+      txLinks.delete.mockResolvedValue({ affected: 0 });
 
       await expect(
         service.removePermission('role-id', 'permission-id'),
-      ).rejects.toThrow(
-        'Permission assignment not found for this role.',
-      );
+      ).rejects.toThrow(NotFoundException);
+
+      expect(audit.record).not.toHaveBeenCalled();
     });
   });
 });
