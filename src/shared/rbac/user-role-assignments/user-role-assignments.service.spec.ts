@@ -13,7 +13,10 @@ import { UserOrganizationAssignment } from '../../user-organization-assignments/
 import { OrganizationLevel } from '../../user-organization-assignments/enum/organization-level.enum.js';
 
 import { Role } from '../roles/entities/role.entity.js';
+import { Facility } from '../../../facilities/entities/facility.entity.js';
+import { RbacAuditService } from '../audit/rbac-audit.service.js';
 import { SystemModule } from '../enum/system-module.enum.js';
+import { RoleScopeType } from '../enum/role-scope-type.enum.js';
 
 import { UserRoleAssignment } from './entities/user-role-assignment.entity.js';
 import { CreateUserRoleAssignmentDto } from './dto/create-user-role-assignment.dto.js';
@@ -45,6 +48,7 @@ describe('UserRoleAssignmentsService', () => {
   let queryBuilder: {
     where: ReturnType<typeof vi.fn>;
     andWhere: ReturnType<typeof vi.fn>;
+    innerJoinAndSelect: ReturnType<typeof vi.fn>;
     getOne: ReturnType<typeof vi.fn>;
   };
 
@@ -69,6 +73,8 @@ describe('UserRoleAssignmentsService', () => {
     code: 'FACILITY_REPORTER',
     name: 'Facility Reporter',
     module: SystemModule.MPDSR,
+    scopeType: RoleScopeType.ORGANIZATION,
+    organizationLevel: OrganizationLevel.FACILITY,
     isActive: true,
   } as Role;
 
@@ -84,11 +90,13 @@ describe('UserRoleAssignmentsService', () => {
     queryBuilder = {
       where: vi.fn(),
       andWhere: vi.fn(),
+      innerJoinAndSelect: vi.fn(),
       getOne: vi.fn(),
     };
 
     queryBuilder.where.mockReturnValue(queryBuilder);
     queryBuilder.andWhere.mockReturnValue(queryBuilder);
+    queryBuilder.innerJoinAndSelect.mockReturnValue(queryBuilder);
     queryBuilder.getOne.mockResolvedValue(null);
 
     assignmentRepository = {
@@ -114,6 +122,14 @@ describe('UserRoleAssignmentsService', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         UserRoleAssignmentsService,
+        {
+          provide: getRepositoryToken(Facility),
+          useValue: { findOne: vi.fn(), find: vi.fn() },
+        },
+        {
+          provide: RbacAuditService,
+          useValue: { record: vi.fn() },
+        },
         {
           provide: getRepositoryToken(UserRoleAssignment),
           useValue: assignmentRepository,
@@ -217,7 +233,7 @@ describe('UserRoleAssignmentsService', () => {
     it('should reject a role without a configured scope rule', async () => {
       roleRepository.findOne.mockResolvedValue({
         ...facilityRole,
-        code: 'UNKNOWN_ROLE',
+        scopeType: 'INVALID' as RoleScopeType,
       });
 
       await expect(service.assignRole(dto, assignedBy)).rejects.toThrow(
@@ -225,15 +241,20 @@ describe('UserRoleAssignmentsService', () => {
       );
     });
 
-    it('should reject a role assigned under the wrong module', async () => {
+    it('should allow a valid role from another programme', async () => {
       roleRepository.findOne.mockResolvedValue({
         ...facilityRole,
         module: SystemModule.EMONC,
       });
 
-      await expect(service.assignRole(dto, assignedBy)).rejects.toThrow(
-        BadRequestException,
-      );
+      const result = await service.assignRole(dto, assignedBy);
+
+      expect(result).toMatchObject({
+        userId,
+        roleId,
+        organizationAssignmentId,
+      });
+      expect(assignmentRepository.save).toHaveBeenCalled();
     });
 
     it('should reject an operational role without an organizational assignment', async () => {
@@ -250,6 +271,8 @@ describe('UserRoleAssignmentsService', () => {
         id: roleId,
         code: 'SYSTEM_ADMIN',
         module: SystemModule.PLATFORM,
+        scopeType: RoleScopeType.PLATFORM,
+        organizationLevel: null,
         isActive: true,
       });
 
@@ -263,6 +286,8 @@ describe('UserRoleAssignmentsService', () => {
         id: roleId,
         code: 'SYSTEM_ADMIN',
         module: SystemModule.PLATFORM,
+        scopeType: RoleScopeType.PLATFORM,
+        organizationLevel: null,
         isActive: true,
       });
 
@@ -390,6 +415,8 @@ describe('UserRoleAssignmentsService', () => {
         id: roleId,
         code: 'SYSTEM_ADMIN',
         module: SystemModule.PLATFORM,
+        scopeType: RoleScopeType.PLATFORM,
+        organizationLevel: null,
         isActive: true,
       });
 
@@ -445,7 +472,11 @@ describe('UserRoleAssignmentsService', () => {
       expect(assignmentRepository.find).toHaveBeenCalledWith({
         relations: {
           user: true,
-          role: true,
+          role: {
+            permissions: {
+              permission: true,
+            },
+          },
           organizationAssignment: true,
         },
         order: {
@@ -486,7 +517,11 @@ describe('UserRoleAssignmentsService', () => {
       expect(assignmentRepository.find).toHaveBeenCalledWith({
         where: { userId },
         relations: {
-          role: true,
+          role: {
+            permissions: {
+              permission: true,
+            },
+          },
           organizationAssignment: true,
         },
         order: {
