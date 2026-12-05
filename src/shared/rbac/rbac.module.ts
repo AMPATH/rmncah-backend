@@ -5,6 +5,7 @@ import { PermissionsModule } from './permissions/permissions.module.js';
 import { RolePermissionsModule } from './role-permissions/role-permissions.module.js';
 import { UserRoleAssignmentsModule } from './user-role-assignments/user-role-assignments.module.js';
 import { AuthorizationModule } from './authorization/authorization.module.js';
+import { UserPermissionsModule } from './user-permissions/user-permissions.module.js';
 
 @Module({
   imports: [
@@ -12,6 +13,7 @@ import { AuthorizationModule } from './authorization/authorization.module.js';
     PermissionsModule,
     RolePermissionsModule,
     UserRoleAssignmentsModule,
+    UserPermissionsModule,
     AuthorizationModule,
   ],
   exports: [
@@ -19,6 +21,7 @@ import { AuthorizationModule } from './authorization/authorization.module.js';
     PermissionsModule,
     RolePermissionsModule,
     UserRoleAssignmentsModule,
+    UserPermissionsModule,
     AuthorizationModule,
   ],
 })
