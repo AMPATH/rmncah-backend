@@ -7,6 +7,7 @@ import { Repository } from 'typeorm';
 
 import { Permission } from '../permissions/entities/permission.entity.js';
 import { SystemModule } from '../enum/system-module.enum.js';
+import { UserPermissionAssignment } from '../user-permissions/entities/user-permission-assignment.entity.js';
 
 const SCOPE_INDEPENDENT_MPDSR_ROLE = 'PCN_COORDINATOR';
 
@@ -21,6 +22,9 @@ export class AuthorizationService {
   constructor(
     @InjectRepository(Permission)
     private readonly permissionRepository: Repository<Permission>,
+
+    @InjectRepository(UserPermissionAssignment)
+    private readonly userPermissionAssignmentRepository: Repository<UserPermissionAssignment>,
   ) {}
 
   /**
@@ -99,7 +103,61 @@ export class AuthorizationService {
         .andWhere('organizationAssignment.startDate <= :now', { now });
     }
 
-    return query.distinct(true).getMany();
+    const rolePermissions = await query.distinct(true).getMany();
+
+    // Scope-independent MPDSR access is intentionally role-only.
+    // Individual grants must never expand the PCN_COORDINATOR exception.
+    if (scopeIndependentMpdsr) {
+      return rolePermissions;
+    }
+
+    const directQuery = this.userPermissionAssignmentRepository
+      .createQueryBuilder('userPermissionAssignment')
+      .innerJoinAndSelect(
+        'userPermissionAssignment.permission',
+        'directPermission',
+      )
+      .where('userPermissionAssignment.userId = :userId', { userId })
+      .andWhere('directPermission.module = :module', { module })
+      .andWhere('userPermissionAssignment.revokedAt IS NULL')
+      .andWhere(
+        '(userPermissionAssignment.expiresAt IS NULL OR userPermissionAssignment.expiresAt > :now)',
+        { now },
+      );
+
+    if (module === SystemModule.PLATFORM) {
+      directQuery.andWhere(
+        'userPermissionAssignment.organizationAssignmentId IS NULL',
+      );
+    } else {
+      directQuery
+        .innerJoin(
+          'userPermissionAssignment.organizationAssignment',
+          'directOrganizationAssignment',
+        )
+        .andWhere(
+          'userPermissionAssignment.organizationAssignmentId = :organizationAssignmentId',
+          { organizationAssignmentId },
+        )
+        .andWhere('directOrganizationAssignment.userId = :userId', {
+          userId,
+        })
+        .andWhere('directOrganizationAssignment.endDate IS NULL')
+        .andWhere('directOrganizationAssignment.startDate <= :now', { now });
+    }
+
+    const directAssignments = await directQuery.getMany();
+    const permissionsById = new Map<string, Permission>();
+
+    for (const permission of rolePermissions) {
+      permissionsById.set(permission.id, permission);
+    }
+
+    for (const assignment of directAssignments) {
+      permissionsById.set(assignment.permission.id, assignment.permission);
+    }
+
+    return [...permissionsById.values()];
   }
 
   /**
