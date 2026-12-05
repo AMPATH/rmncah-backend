@@ -24,14 +24,6 @@ import { RbacAuditService } from '../audit/rbac-audit.service.js';
 import { UserRoleAssignment } from './entities/user-role-assignment.entity.js';
 import { CreateUserRoleAssignmentDto } from './dto/create-user-role-assignment.dto.js';
 
-/**
- * When enabled, a user may hold only one distinct role per programme.
- * The same role may still cover several organizational locations.
- */
-function oneRolePerModule(): boolean {
-  return process.env.RBAC_ONE_ROLE_PER_MODULE === 'true';
-}
-
 @Injectable()
 export class UserRoleAssignmentsService {
   constructor(
@@ -416,9 +408,10 @@ export class UserRoleAssignmentsService {
       );
     }
 
-    // Optional policy: prevent a different active role in the same module.
-    // Multiple assignments of the same role across locations remain allowed.
-    if (oneRolePerModule() && role.module !== SystemModule.PLATFORM) {
+    // A user may hold only one distinct role per programme.
+    // The same role may still cover multiple organizational locations.
+    // PLATFORM roles are excluded from this programme-level restriction.
+    if (role.module !== SystemModule.PLATFORM) {
       const otherRole = await assignmentRepository
         .createQueryBuilder('assignment')
         .innerJoinAndSelect('assignment.role', 'heldRole')
