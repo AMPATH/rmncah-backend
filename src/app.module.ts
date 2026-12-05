@@ -54,7 +54,6 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     EmoncModule,
     EmailModule,
     InvitationsModule,
-    EmoncModule,
     LocationsModule,
     UserLocationsModule,
     FacilitiesModule,

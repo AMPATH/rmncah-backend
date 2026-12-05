@@ -1,3 +1,4 @@
+
 import {
   ApiProperty,
   ApiPropertyOptional,
@@ -40,6 +41,40 @@ export class ApiErrorResponseDto {
     example: ['email must be an email'],
   })
   details?: string[];
+
+  @ApiPropertyOptional({
+    description:
+      'Assessment sections containing unanswered required questions or validation errors.',
+    type: 'array',
+    items: {
+      type: 'object',
+      properties: {
+        sectionId: {
+          type: 'string',
+          example: '550e8400-e29b-41d4-a716-446655440000',
+        },
+        sectionTitle: {
+          type: 'string',
+          example: 'Equipment and Supplies',
+        },
+        unansweredRequiredQuestions: {
+          type: 'array',
+          items: {
+            type: 'string',
+          },
+          example: ['EQ.1', 'EQ.2'],
+        },
+        validationErrors: {
+          type: 'array',
+          items: {
+            type: 'object',
+            additionalProperties: true,
+          },
+        },
+      },
+    },
+  })
+  incompleteSections?: Record<string, unknown>[];
 
   @ApiProperty({
     description: 'Time when the error response was generated.',

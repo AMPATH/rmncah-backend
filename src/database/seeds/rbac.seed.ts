@@ -5,6 +5,8 @@ import dataSource from '../data-source.js';
 import { SystemModule } from '../../shared/rbac/enum/system-module.enum.js';
 import { OrganizationLevel } from '../../shared/user-organization-assignments/enum/organization-level.enum.js';
 
+
+
 import { Role } from '../../shared/rbac/roles/entities/role.entity.js';
 import { Permission } from '../../shared/rbac/permissions/entities/permission.entity.js';
 import { RolePermission } from '../../shared/rbac/role-permissions/entities/role-permission.entity.js';
@@ -128,50 +130,17 @@ const roleScopes: Record<
   { scopeType: RoleScopeType; organizationLevel: OrganizationLevel | null }
 > = {
   SYSTEM_ADMIN: { scopeType: RoleScopeType.PLATFORM, organizationLevel: null },
-  CHA: {
-    scopeType: RoleScopeType.ORGANIZATION,
-    organizationLevel: OrganizationLevel.COMMUNITY,
-  },
-  FACILITY_REPORTER: {
-    scopeType: RoleScopeType.ORGANIZATION,
-    organizationLevel: OrganizationLevel.FACILITY,
-  },
-  FACILITY_CHAIR: {
-    scopeType: RoleScopeType.ORGANIZATION,
-    organizationLevel: OrganizationLevel.FACILITY,
-  },
-  FACILITY_IN_CHARGE: {
-    scopeType: RoleScopeType.ORGANIZATION,
-    organizationLevel: OrganizationLevel.FACILITY,
-  },
-  PCN_COORDINATOR: {
-    scopeType: RoleScopeType.ROLE_ONLY,
-    organizationLevel: null,
-  },
-  SUBCOUNTY_COORDINATOR: {
-    scopeType: RoleScopeType.ORGANIZATION,
-    organizationLevel: OrganizationLevel.SUB_COUNTY,
-  },
-  COUNTY_SURVEILLANCE_LEAD: {
-    scopeType: RoleScopeType.ORGANIZATION,
-    organizationLevel: OrganizationLevel.COUNTY,
-  },
-  PROGRAM_LEAD: {
-    scopeType: RoleScopeType.ORGANIZATION,
-    organizationLevel: OrganizationLevel.COUNTY,
-  },
-  COUNTY_MENTOR_RH: {
-    scopeType: RoleScopeType.ORGANIZATION,
-    organizationLevel: OrganizationLevel.COUNTY,
-  },
-  MENTOR: {
-    scopeType: RoleScopeType.ORGANIZATION,
-    organizationLevel: OrganizationLevel.FACILITY,
-  },
-  MENTEE: {
-    scopeType: RoleScopeType.ORGANIZATION,
-    organizationLevel: OrganizationLevel.FACILITY,
-  },
+  CHA: { scopeType: RoleScopeType.ORGANIZATION, organizationLevel: OrganizationLevel.COMMUNITY },
+  FACILITY_REPORTER: { scopeType: RoleScopeType.ORGANIZATION, organizationLevel: OrganizationLevel.FACILITY },
+  FACILITY_CHAIR: { scopeType: RoleScopeType.ORGANIZATION, organizationLevel: OrganizationLevel.FACILITY },
+  FACILITY_IN_CHARGE: { scopeType: RoleScopeType.ORGANIZATION, organizationLevel: OrganizationLevel.FACILITY },
+  PCN_COORDINATOR: { scopeType: RoleScopeType.ROLE_ONLY, organizationLevel: null },
+  SUBCOUNTY_COORDINATOR: { scopeType: RoleScopeType.ORGANIZATION, organizationLevel: OrganizationLevel.SUB_COUNTY },
+  COUNTY_SURVEILLANCE_LEAD: { scopeType: RoleScopeType.ORGANIZATION, organizationLevel: OrganizationLevel.COUNTY },
+  PROGRAM_LEAD: { scopeType: RoleScopeType.ORGANIZATION, organizationLevel: OrganizationLevel.COUNTY },
+  COUNTY_MENTOR_RH: { scopeType: RoleScopeType.ORGANIZATION, organizationLevel: OrganizationLevel.COUNTY },
+  MENTOR: { scopeType: RoleScopeType.ORGANIZATION, organizationLevel: OrganizationLevel.FACILITY },
+  MENTEE: { scopeType: RoleScopeType.ORGANIZATION, organizationLevel: OrganizationLevel.FACILITY },
 };
 
 /*
@@ -272,18 +241,6 @@ const permissions = [
     code: 'platform.organization_assignments.revoke',
     name: 'Revoke Organizational Assignments',
     description: 'End or revoke user organizational assignments.',
-    module: SystemModule.PLATFORM,
-  },
-  {
-    code: 'platform.escalation_matrix.read',
-    name: 'View Escalation Matrix',
-    description: 'View, for each facility, who receives escalated MPDSR recommendations and the days to accept.',
-    module: SystemModule.PLATFORM,
-  },
-  {
-    code: 'platform.escalation_matrix.manage',
-    name: 'Manage Escalation Matrix',
-    description: 'Set, for each facility, who receives escalated MPDSR recommendations and the days to accept.',
     module: SystemModule.PLATFORM,
   },
   {
@@ -482,6 +439,18 @@ const permissions = [
    * MPDSR - ESCALATION CONFIGURATION
    */
 
+  {
+    code: 'mpdsr.escalation_matrix.read',
+    name: 'View Escalation Matrix',
+    description: 'View recommendation escalation rules.',
+    module: SystemModule.MPDSR,
+  },
+  {
+    code: 'mpdsr.escalation_matrix.manage',
+    name: 'Manage Escalation Matrix',
+    description: 'Configure recommendation escalation rules.',
+    module: SystemModule.MPDSR,
+  },
   {
     code: 'mpdsr.recommendation_escalations.read',
     name: 'View Assigned Recommendation Escalations',
@@ -774,8 +743,6 @@ const rolePermissionMappings: Record<string, string[]> = {
     'platform.organization_assignments.update',
     'platform.organization_assignments.revoke',
     'platform.recommendation_escalations.read',
-    'platform.escalation_matrix.manage',
-    'platform.escalation_matrix.read',
     'platform.audit_logs.read',
   ],
 
@@ -820,8 +787,9 @@ const rolePermissionMappings: Record<string, string[]> = {
     'mpdsr.recommendations.reject',
     'mpdsr.recommendations.request_correction',
     'mpdsr.reports.read',
-    'mpdsr.reports.export',
+    'mpdsr.escalation_matrix.read',
   ],
+
 
   PCN_COORDINATOR: [
     'mpdsr.recommendation_escalations.read',
@@ -835,7 +803,6 @@ const rolePermissionMappings: Record<string, string[]> = {
     'mpdsr.recommendations.accept',
     'mpdsr.recommendations.mark_done',
     'mpdsr.reports.read',
-    'mpdsr.reports.export',
   ],
 
   COUNTY_SURVEILLANCE_LEAD: [
@@ -846,6 +813,7 @@ const rolePermissionMappings: Record<string, string[]> = {
     'mpdsr.recommendations.mark_done',
     'mpdsr.reports.read',
     'mpdsr.reports.export',
+    'mpdsr.escalation_matrix.read',
   ],
 
   /*
@@ -1021,7 +989,10 @@ function validateRolePermissionMappings(): void {
 |--------------------------------------------------------------------------
 */
 
-async function seedRoles(manager: EntityManager): Promise<{
+
+async function seedRoles(
+  manager: EntityManager,
+): Promise<{
   roles: Map<string, Role>;
   newlyCreatedRoleIds: Set<string>;
 }> {
@@ -1112,6 +1083,7 @@ async function seedPermissions(
 |
 */
 
+
 async function seedRolePermissions(
   manager: EntityManager,
   seededRoles: Map<string, Role>,
@@ -1126,7 +1098,9 @@ async function seedRolePermissions(
     const role = seededRoles.get(roleCode);
 
     if (!role) {
-      throw new Error(`Role not found while seeding: ${roleCode}`);
+      throw new Error(
+        `Role not found while seeding: ${roleCode}`,
+      );
     }
 
     // Only initialize permissions for roles created during this seed run.
@@ -1166,7 +1140,9 @@ async function seedRolePermissions(
       );
     }
 
-    console.log(`Applied initial permissions for new role: ${roleCode}`);
+    console.log(
+      `Applied initial permissions for new role: ${roleCode}`,
+    );
   }
 }
 
@@ -1175,6 +1151,7 @@ async function seedRolePermissions(
 | MAIN SEED FUNCTION
 |--------------------------------------------------------------------------
 */
+
 
 async function seedRbac(): Promise<void> {
   try {
