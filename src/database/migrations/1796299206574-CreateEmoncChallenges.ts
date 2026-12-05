@@ -105,7 +105,7 @@ export class CreateEmoncChallenges1796299206574
 
       ) ENGINE=InnoDB
         DEFAULT CHARSET=utf8mb4
-        COLLATE=utf8mb4_unicode_ci;
+        COLLATE=utf8mb4_0900_ai_ci
     `);
   }
 
