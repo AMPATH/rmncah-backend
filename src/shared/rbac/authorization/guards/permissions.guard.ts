@@ -70,9 +70,13 @@ export class PermissionsGuard implements CanActivate {
     const canUseScopeIndependentPermission =
       module === 'MPDSR' &&
       permissions.length > 0 &&
-      permissions.every((permission) =>
-        SCOPE_INDEPENDENT_MPDSR_PERMISSIONS.includes(permission),
-      );
+      (requiredPermissions.match === 'ANY'
+        ? permissions.some((permission) =>
+            SCOPE_INDEPENDENT_MPDSR_PERMISSIONS.includes(permission),
+          )
+        : permissions.every((permission) =>
+            SCOPE_INDEPENDENT_MPDSR_PERMISSIONS.includes(permission),
+          ));
 
     if (
       module !== 'PLATFORM' &&
@@ -90,14 +94,24 @@ export class PermissionsGuard implements CanActivate {
       );
     }
 
-    const hasAllPermissions = await this.authorizationService.hasAllPermissions(
-      user.id,
-      permissions,
-      module,
-      organizationAssignmentId,
-    );
+    // One permission lookup for the whole check. Both methods return false
+    // for an empty list, so a missing permission list can never authorize.
+    const authorized =
+      requiredPermissions.match === 'ANY'
+        ? await this.authorizationService.hasAnyPermission(
+            user.id,
+            permissions,
+            module,
+            organizationAssignmentId,
+          )
+        : await this.authorizationService.hasAllPermissions(
+            user.id,
+            permissions,
+            module,
+            organizationAssignmentId,
+          );
 
-    if (!hasAllPermissions) {
+    if (!authorized) {
       throw new ForbiddenException(
         'You do not have the required permissions to perform this action.',
       );
