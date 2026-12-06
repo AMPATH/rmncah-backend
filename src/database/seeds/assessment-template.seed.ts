@@ -13,7 +13,7 @@ import { AssessmentQuestion } from '../../emonc/site-assessments/templates/entit
  * functions) score one point per part. maxPoints below is the total available per question.
  */
 const TEMPLATE_CODE = "EMONC_MENTORSHIP_ASSESSMENT";
-const TEMPLATE_VERSION = '1';
+const TEMPLATE_VERSION = '3';
 const TEMPLATE_NAME = "EmONC Mentorship Assessment Tool";
 const TEMPLATE_DESCRIPTION = "Monitors facility preparedness and actual performance of signal functions, morbidity and mortality arising from gaps, and EmONC competence of health care providers.";
 
@@ -312,33 +312,124 @@ const sections: Array<{
   {
     "code": "HR",
     "title": "1. Human Resources",
-    "description": "Ask the question about the last 24 hours. All shifts should be covered to score YES.",
+    "description": "Ask the question about the last 24 hours. All shifts should be covered to score ",
     "order": 2,
     "isRequired": true,
     "questions": [
       {
         "code": "HR.1",
         "text": "What is the total number of staff in the maternity and newborn units?",
-        "helpText": "(Nurses, clinical officers, medical officer, obstetrician, pediatricians)",
+        "helpText": null,
         "responseType": "COMPOSITE",
         "options": null,
         "config": {
           "parts": [
             {
-              "key": "maternityUnit",
-              "label": "Maternity unit",
+              "key": "maternityNurses",
+              "label": "Nurses",
+              "groupLabel": "Maternity unit",
               "type": "NUMBER",
               "min": 0
             },
             {
-              "key": "newbornUnit",
-              "label": "New-born unit",
+              "key": "maternityClinicalOfficers",
+              "label": "Clinical officers",
+              "groupLabel": "Maternity unit",
               "type": "NUMBER",
               "min": 0
             },
             {
-              "key": "maternityTheatre",
-              "label": "Maternity theatre (as applicable)",
+              "key": "maternityMedicalOfficers",
+              "label": "Medical officers",
+              "groupLabel": "Maternity unit",
+              "type": "NUMBER",
+              "min": 0
+            },
+            {
+              "key": "maternityObstetricians",
+              "label": "Obstetricians",
+              "groupLabel": "Maternity unit",
+              "type": "NUMBER",
+              "min": 0
+            },
+            {
+              "key": "maternityPaediatricians",
+              "label": "Paediatricians",
+              "groupLabel": "Maternity unit",
+              "type": "NUMBER",
+              "min": 0
+            },
+            {
+              "key": "newbornNurses",
+              "label": "Nurses",
+              "groupLabel": "New-born unit",
+              "type": "NUMBER",
+              "min": 0
+            },
+            {
+              "key": "newbornClinicalOfficers",
+              "label": "Clinical officers",
+              "groupLabel": "New-born unit",
+              "type": "NUMBER",
+              "min": 0
+            },
+            {
+              "key": "newbornMedicalOfficers",
+              "label": "Medical officers",
+              "groupLabel": "New-born unit",
+              "type": "NUMBER",
+              "min": 0
+            },
+            {
+              "key": "newbornObstetricians",
+              "label": "Obstetricians",
+              "groupLabel": "New-born unit",
+              "type": "NUMBER",
+              "min": 0
+            },
+            {
+              "key": "newbornPaediatricians",
+              "label": "Paediatricians",
+              "groupLabel": "New-born unit",
+              "type": "NUMBER",
+              "min": 0
+            },
+            {
+              "key": "theatreNurses",
+              "label": "Nurses",
+              "groupLabel": "Maternity theatre (as applicable)",
+              "type": "NUMBER",
+              "min": 0,
+              "isRequired": false
+            },
+            {
+              "key": "theatreClinicalOfficers",
+              "label": "Clinical officers",
+              "groupLabel": "Maternity theatre (as applicable)",
+              "type": "NUMBER",
+              "min": 0,
+              "isRequired": false
+            },
+            {
+              "key": "theatreMedicalOfficers",
+              "label": "Medical officers",
+              "groupLabel": "Maternity theatre (as applicable)",
+              "type": "NUMBER",
+              "min": 0,
+              "isRequired": false
+            },
+            {
+              "key": "theatreObstetricians",
+              "label": "Obstetricians",
+              "groupLabel": "Maternity theatre (as applicable)",
+              "type": "NUMBER",
+              "min": 0,
+              "isRequired": false
+            },
+            {
+              "key": "theatrePaediatricians",
+              "label": "Paediatricians",
+              "groupLabel": "Maternity theatre (as applicable)",
               "type": "NUMBER",
               "min": 0,
               "isRequired": false
@@ -3480,6 +3571,7 @@ function mapQuestionType(responseType: string): AssessmentQuestion["type"] {
 
 async function seed() {
   await dataSource.initialize();
+
   try {
     await dataSource.transaction(async (manager) => {
       const existing = await manager.findOne(AssessmentTemplate, {
@@ -3492,6 +3584,12 @@ async function seed() {
         );
         return;
       }
+
+      await manager.update(
+        AssessmentTemplate,
+        { code: TEMPLATE_CODE, isActive: true },
+        { isActive: false },
+      );
 
       const template = await manager.save(
         manager.create(AssessmentTemplate, {

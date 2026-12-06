@@ -1,4 +1,3 @@
-
 import {
   Injectable,
   NotFoundException,
@@ -180,6 +179,20 @@ export class ScoringService {
    */
   private toScoringQuestion(question: AssessmentQuestion) {
     const configuration = question.configuration ?? {};
+    const nestedConfig = configuration['config'];
+
+    const questionConfig =
+      nestedConfig &&
+      typeof nestedConfig === 'object' &&
+      !Array.isArray(nestedConfig)
+        ? (nestedConfig as Record<string, unknown>)
+        : {};
+
+    const parts = Array.isArray(questionConfig['parts'])
+      ? questionConfig['parts']
+      : Array.isArray(configuration['parts'])
+        ? configuration['parts']
+        : [];
 
     return {
       id: question.id,
@@ -187,9 +200,7 @@ export class ScoringService {
       responseType: question.type,
       maxPoints: Number(configuration['maxPoints'] ?? 0),
       config: {
-        parts: Array.isArray(configuration['parts'])
-          ? configuration['parts']
-          : [],
+        parts,
       },
     };
   }

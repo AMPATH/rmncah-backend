@@ -5,6 +5,7 @@ import { TrainingModulesModule } from './training-modules/training-modules.modul
 import { ModuleSectionsModule } from './module-sections/module-sections.module.js';
 import { LearningMaterialsModule } from './learning-materials/learning-materials.module.js';
 import { ContentLibraryModule } from './content-library/content-library.module.js';
+import { AssessmentsModule } from './assessments/assessments.module.js';
 
 @Module({
   imports: [
@@ -12,6 +13,7 @@ import { ContentLibraryModule } from './content-library/content-library.module.j
     ModuleSectionsModule,
     LearningMaterialsModule,
     ContentLibraryModule,
+    AssessmentsModule,
   ],
 })
 export class ModulesModule {}

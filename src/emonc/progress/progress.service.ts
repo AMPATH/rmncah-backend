@@ -1,5 +1,6 @@
 
 import {
+  BadRequestException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -8,6 +9,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 
 import {
   DataSource,
+  EntityManager,
   In,
   IsNull,
   Repository,
@@ -23,6 +25,14 @@ import { CohortMembershipStatus } from '../cohorts/enum/cohorts.enum.js';
 
 import { ModuleSection } from '../modules/module-sections/entities/module-section.entity.js';
 import { LearningMaterial } from '../modules/learning-materials/entities/learning-material.entity.js';
+
+import { ModuleAssessment } from '../modules/assessments/entities/module-assessment.entity.js';
+import { AssessmentAttempt } from '../modules/assessments/entities/assessment-attempt.entity.js';
+
+import { AssessmentType } from '../modules/assessments/enums/assessment-type.enum.js';
+import { AttemptStatus } from '../modules/assessments/enums/attempt-status.enum.js';
+
+import { LearningMaterialType } from '../modules/learning-materials/enums/learning-material-type.enum.js';
 
 import { UserOrganizationAssignment } from '../../shared/user-organization-assignments/entities/user-organization-assignment.entity.js';
 
@@ -50,15 +60,14 @@ export class ProgressService {
     private readonly materialProgressRepository: Repository<LearningMaterialProgress>,
   ) {}
 
-  
-    // Initialize progress for all active mentees
-    // when a module is assigned to a cohort.
-   
+  /**
+   * Initialize progress for all active mentees
+   * when a module is assigned to a cohort.
+   */
   async initializeAssignmentProgress(assignmentId: string) {
     return this.dataSource.transaction(async (manager) => {
-      const assignmentRepository = manager.getRepository(
-        CohortModuleAssignment,
-      );
+      const assignmentRepository =
+        manager.getRepository(CohortModuleAssignment);
 
       const menteeRepository = manager.getRepository(CohortMentee);
       const sectionRepository = manager.getRepository(ModuleSection);
@@ -204,9 +213,603 @@ export class ProgressService {
     });
   }
 
-//mentee
-   // Retrieve  the authenticated mentee's overall progress.
-   
+  /**
+   * Update a mentee's learning-material progress.
+   *
+   * VIDEO:
+   * Completion is automatic at 90% watched.
+   *
+   * EBOOK / SLIDES:
+   * The frontend must explicitly submit isCompleted = true.
+   */
+  async updateMaterialProgress(
+    menteeId: string,
+    progressId: string,
+    learningMaterialId: string,
+    lastPositionSeconds?: number,
+    isCompleted?: boolean,
+  ) {
+    return this.dataSource.transaction(async (manager) => {
+      const progressRepository = manager.getRepository(Progress);
+      const materialRepository = manager.getRepository(LearningMaterial);
+      const materialProgressRepository =
+        manager.getRepository(LearningMaterialProgress);
+
+      const progress = await progressRepository.findOne({
+        where: {
+          id: progressId,
+          menteeId,
+        },
+      });
+
+      if (!progress) {
+        throw new NotFoundException(
+          'Mentee progress record not found.',
+        );
+      }
+
+      const material = await materialRepository.findOne({
+        where: {
+          id: learningMaterialId,
+          isActive: true,
+        },
+      });
+
+      if (!material) {
+        throw new NotFoundException(
+          'Active learning material not found.',
+        );
+      }
+
+      const sectionProgress = await manager
+        .getRepository(SectionProgress)
+        .findOne({
+          where: {
+            progressId: progress.id,
+            moduleSectionId: material.moduleSectionId,
+          },
+        });
+
+      if (!sectionProgress) {
+        throw new NotFoundException(
+          'Section progress record not found for this material.',
+        );
+      }
+
+      const materialProgress =
+        await materialProgressRepository.findOne({
+          where: {
+            sectionProgressId: sectionProgress.id,
+            learningMaterialId: material.id,
+          },
+        });
+
+      if (!materialProgress) {
+        throw new NotFoundException(
+          'Learning material progress record not found.',
+        );
+      }
+
+      if (
+        lastPositionSeconds !== undefined &&
+        (!Number.isFinite(lastPositionSeconds) ||
+          lastPositionSeconds < 0)
+      ) {
+        throw new BadRequestException(
+          'Last position must be a valid non-negative number.',
+        );
+      }
+
+      if (!progress.startedAt) {
+        progress.startedAt = new Date();
+      }
+
+      if (
+        materialProgress.status ===
+        LearningMaterialProgressStatus.NOT_STARTED
+      ) {
+        materialProgress.startedAt = new Date();
+      }
+
+      if (material.type === LearningMaterialType.VIDEO) {
+        if (
+          !material.durationSeconds ||
+          material.durationSeconds <= 0
+        ) {
+          throw new BadRequestException(
+            'Video duration must be configured before tracking progress.',
+          );
+        }
+
+        if (lastPositionSeconds === undefined) {
+          throw new BadRequestException(
+            'Video playback position is required.',
+          );
+        }
+
+        const position = Math.min(
+          lastPositionSeconds,
+          material.durationSeconds,
+        );
+
+        const watchedPercentage = Math.min(
+          100,
+          (position / material.durationSeconds) * 100,
+        );
+
+        materialProgress.lastPositionSeconds = Math.max(
+          Number(materialProgress.lastPositionSeconds),
+          position,
+        );
+
+        materialProgress.watchedPercentage = Math.max(
+          Number(materialProgress.watchedPercentage),
+          watchedPercentage,
+        );
+
+        if (Number(materialProgress.watchedPercentage) >= 90) {
+          materialProgress.status =
+            LearningMaterialProgressStatus.COMPLETED;
+
+          materialProgress.completedAt =
+            materialProgress.completedAt ?? new Date();
+        } else if (
+          materialProgress.status !==
+          LearningMaterialProgressStatus.COMPLETED
+        ) {
+          materialProgress.status =
+            LearningMaterialProgressStatus.IN_PROGRESS;
+        }
+      } else {
+        if (isCompleted === true) {
+          materialProgress.watchedPercentage = 100;
+
+          materialProgress.status =
+            LearningMaterialProgressStatus.COMPLETED;
+
+          materialProgress.completedAt =
+            materialProgress.completedAt ?? new Date();
+        } else if (
+          materialProgress.status !==
+          LearningMaterialProgressStatus.COMPLETED
+        ) {
+          materialProgress.status =
+            LearningMaterialProgressStatus.IN_PROGRESS;
+        }
+      }
+
+      await materialProgressRepository.save(materialProgress);
+
+      await this.evaluateSectionCompletion(
+        manager,
+        progress,
+        sectionProgress,
+      );
+
+      await this.recalculateOverallProgress(
+        manager,
+        progress,
+      );
+
+      return {
+        message: 'Learning material progress updated.',
+        materialProgress,
+        sectionProgress: await manager
+          .getRepository(SectionProgress)
+          .findOne({
+            where: { id: sectionProgress.id },
+          }),
+        overallProgress: await progressRepository.findOne({
+          where: { id: progress.id },
+        }),
+      };
+    });
+  }
+
+  /**
+   * Evaluate whether a section is complete.
+   *
+   * All active required materials must be completed.
+   * If a published section quiz exists, it must also be passed.
+   * A section without a published quiz does not require an attempt.
+   */
+  private async evaluateSectionCompletion(
+    manager: EntityManager,
+    progress: Progress,
+    sectionProgress: SectionProgress,
+  ) {
+    const sectionRepository = manager.getRepository(ModuleSection);
+    const materialRepository = manager.getRepository(LearningMaterial);
+    const materialProgressRepository =
+      manager.getRepository(LearningMaterialProgress);
+    const assessmentRepository =
+      manager.getRepository(ModuleAssessment);
+    const attemptRepository =
+      manager.getRepository(AssessmentAttempt);
+
+    const section = await sectionRepository.findOne({
+      where: {
+        id: sectionProgress.moduleSectionId,
+        isActive: true,
+      },
+    });
+
+    if (!section) {
+      throw new NotFoundException(
+        'Active module section not found.',
+      );
+    }
+
+    const requiredMaterials = await materialRepository.find({
+      where: {
+        moduleSectionId: section.id,
+        isActive: true,
+        isRequired: true,
+      },
+    });
+
+    const materialProgressRecords =
+      requiredMaterials.length > 0
+        ? await materialProgressRepository.find({
+            where: {
+              sectionProgressId: sectionProgress.id,
+              learningMaterialId: In(
+                requiredMaterials.map((material) => material.id),
+              ),
+            },
+          })
+        : [];
+
+    const completedMaterialIds = new Set(
+      materialProgressRecords
+        .filter(
+          (record) =>
+            record.status ===
+            LearningMaterialProgressStatus.COMPLETED,
+        )
+        .map((record) => record.learningMaterialId),
+    );
+
+    const allRequiredMaterialsCompleted =
+      requiredMaterials.every((material) =>
+        completedMaterialIds.has(material.id),
+      );
+
+    const sectionQuiz = await assessmentRepository.findOne({
+      where: {
+        moduleSectionId: section.id,
+        trainingModuleId: section.trainingModuleId,
+        type: AssessmentType.SECTION_QUIZ,
+        isPublished: true,
+      },
+    });
+
+    let quizPassed = true;
+
+    if (sectionQuiz) {
+      const passedAttempt = await attemptRepository.findOne({
+        where: {
+          assessmentId: sectionQuiz.id,
+          menteeId: progress.menteeId,
+          progressId: progress.id,
+          status: AttemptStatus.PASSED,
+        },
+      });
+
+      quizPassed = !!passedAttempt;
+    }
+
+    const isComplete =
+      allRequiredMaterialsCompleted && quizPassed;
+
+    if (isComplete) {
+      sectionProgress.status = SectionProgressStatus.COMPLETED;
+      sectionProgress.completedAt =
+        sectionProgress.completedAt ?? new Date();
+    } else {
+      sectionProgress.status =
+        SectionProgressStatus.IN_PROGRESS;
+      sectionProgress.completedAt = null;
+    }
+
+    if (!sectionProgress.startedAt) {
+      sectionProgress.startedAt = new Date();
+    }
+
+    return manager
+      .getRepository(SectionProgress)
+      .save(sectionProgress);
+  }
+
+  /**
+   * Recalculate overall module progress.
+   *
+   * Percentage is based on completed active sections.
+   * Module completion additionally requires a passed final exam.
+   */
+  private async recalculateOverallProgress(
+    manager: EntityManager,
+    progress: Progress,
+  ) {
+    const assignmentRepository =
+      manager.getRepository(CohortModuleAssignment);
+
+    const sectionRepository = manager.getRepository(ModuleSection);
+
+    const sectionProgressRepository =
+      manager.getRepository(SectionProgress);
+
+    const assessmentRepository =
+      manager.getRepository(ModuleAssessment);
+
+    const attemptRepository =
+      manager.getRepository(AssessmentAttempt);
+
+    const progressRepository = manager.getRepository(Progress);
+
+    const assignment = await assignmentRepository.findOne({
+      where: {
+        id: progress.assignmentId,
+      },
+    });
+
+    if (!assignment) {
+      throw new NotFoundException(
+        'Cohort module assignment not found.',
+      );
+    }
+
+    const activeSections = await sectionRepository.find({
+      where: {
+        trainingModuleId: assignment.trainingModuleId,
+        isActive: true,
+      },
+    });
+
+    const sectionProgressRecords =
+      await sectionProgressRepository.find({
+        where: {
+          progressId: progress.id,
+        },
+      });
+
+    const sectionProgressMap = new Map(
+      sectionProgressRecords.map((record) => [
+        record.moduleSectionId,
+        record,
+      ]),
+    );
+
+    // Ensure every active section has a progress record
+    // and evaluate its completion requirements.
+    for (const section of activeSections) {
+      let sectionProgress = sectionProgressMap.get(section.id);
+
+      if (!sectionProgress) {
+        sectionProgress = await sectionProgressRepository.save(
+          sectionProgressRepository.create({
+            progressId: progress.id,
+            moduleSectionId: section.id,
+            status: SectionProgressStatus.NOT_STARTED,
+            startedAt: null,
+            completedAt: null,
+          }),
+        );
+      }
+
+      await this.evaluateSectionCompletion(
+        manager,
+        progress,
+        sectionProgress,
+      );
+    }
+
+    const refreshedSectionProgress =
+      await sectionProgressRepository.find({
+        where: {
+          progressId: progress.id,
+        },
+      });
+
+    const completedSectionIds = new Set(
+      refreshedSectionProgress
+        .filter(
+          (record) =>
+            record.status === SectionProgressStatus.COMPLETED,
+        )
+        .map((record) => record.moduleSectionId),
+    );
+
+    const completedSections = activeSections.filter((section) =>
+      completedSectionIds.has(section.id),
+    ).length;
+
+    progress.progressPercentage =
+      activeSections.length > 0
+        ? Math.round(
+            (completedSections / activeSections.length) * 100,
+          )
+        : 0;
+
+    const finalExam = await assessmentRepository.findOne({
+      where: {
+        trainingModuleId: assignment.trainingModuleId,
+        type: AssessmentType.FINAL_EXAM,
+        isPublished: true,
+      },
+    });
+
+    let finalExamPassed = false;
+
+    if (finalExam) {
+      const passedAttempt = await attemptRepository.findOne({
+        where: {
+          assessmentId: finalExam.id,
+          menteeId: progress.menteeId,
+          progressId: progress.id,
+          status: AttemptStatus.PASSED,
+        },
+      });
+
+      finalExamPassed = !!passedAttempt;
+    }
+
+    const allSectionsCompleted =
+      activeSections.length > 0 &&
+      completedSections === activeSections.length;
+
+    if (allSectionsCompleted && finalExamPassed) {
+      progress.status = ProgressStatus.COMPLETED;
+      progress.completedAt =
+        progress.completedAt ?? new Date();
+    } else {
+      progress.completedAt = null;
+
+      progress.status =
+        progress.startedAt || completedSections > 0
+          ? ProgressStatus.IN_PROGRESS
+          : ProgressStatus.NOT_STARTED;
+    }
+
+    return progressRepository.save(progress);
+  }
+
+  /**
+   * Called by AssessmentsService after a mentee passes
+   * a section quiz or final exam.
+   *
+   * Uses the existing transaction manager so assessment
+   * submission and progress updates remain atomic.
+   */
+  async handleAssessmentPassed(
+    manager: EntityManager,
+    assessmentId: string,
+    progressId: string,
+  ) {
+    const assessmentRepository =
+      manager.getRepository(ModuleAssessment);
+
+    const attemptRepository =
+      manager.getRepository(AssessmentAttempt);
+
+    const progressRepository =
+      manager.getRepository(Progress);
+
+    const assignmentRepository =
+      manager.getRepository(CohortModuleAssignment);
+
+    const sectionProgressRepository =
+      manager.getRepository(SectionProgress);
+
+    const assessment = await assessmentRepository.findOne({
+      where: {
+        id: assessmentId,
+        isPublished: true,
+      },
+    });
+
+    if (!assessment) {
+      throw new NotFoundException(
+        'Published assessment not found.',
+      );
+    }
+
+    const progress = await progressRepository.findOne({
+      where: {
+        id: progressId,
+      },
+    });
+
+    if (!progress) {
+      throw new NotFoundException(
+        'Mentee progress record not found.',
+      );
+    }
+
+    const assignment = await assignmentRepository.findOne({
+      where: {
+        id: progress.assignmentId,
+      },
+    });
+
+    if (!assignment) {
+      throw new NotFoundException(
+        'Cohort module assignment not found.',
+      );
+    }
+
+    if (
+      assignment.trainingModuleId !==
+      assessment.trainingModuleId
+    ) {
+      throw new BadRequestException(
+        'Assessment does not belong to the assigned training module.',
+      );
+    }
+
+    // Verify that this mentee has actually passed this assessment.
+    const passedAttempt = await attemptRepository.findOne({
+      where: {
+        assessmentId: assessment.id,
+        progressId: progress.id,
+        menteeId: progress.menteeId,
+        status: AttemptStatus.PASSED,
+      },
+    });
+
+    if (!passedAttempt) {
+      throw new BadRequestException(
+        'A passed assessment attempt is required to update progress.',
+      );
+    }
+
+    if (assessment.type === AssessmentType.SECTION_QUIZ) {
+      if (!assessment.moduleSectionId) {
+        throw new BadRequestException(
+          'Section quiz is not associated with a module section.',
+        );
+      }
+
+      const sectionProgress =
+        await sectionProgressRepository.findOne({
+          where: {
+            progressId: progress.id,
+            moduleSectionId: assessment.moduleSectionId,
+          },
+        });
+
+      if (!sectionProgress) {
+        throw new NotFoundException(
+          'Section progress record not found.',
+        );
+      }
+
+      await this.evaluateSectionCompletion(
+        manager,
+        progress,
+        sectionProgress,
+      );
+    } else if (assessment.type !== AssessmentType.FINAL_EXAM) {
+      throw new BadRequestException(
+        'Unsupported assessment type for progress integration.',
+      );
+    }
+
+    await this.recalculateOverallProgress(
+      manager,
+      progress,
+    );
+
+    return progressRepository.findOne({
+      where: {
+        id: progress.id,
+      },
+    });
+  }
+
+  /**
+   * Mentee: retrieve the authenticated mentee's overall progress.
+   */
   async findMenteeProgress(menteeId: string) {
     return this.progressRepository.find({
       where: { menteeId },
@@ -219,9 +822,9 @@ export class ProgressService {
     });
   }
 
-  //mentorrr
-   // Retrieve overall progress for mentees in the mentor's cohorts.
-   
+  /**
+   * Mentor: retrieve overall progress for mentees in the mentor's cohorts.
+   */
   async findMentorProgress(mentorId: string) {
     return this.progressRepository
       .createQueryBuilder('progress')
@@ -237,12 +840,11 @@ export class ProgressService {
       .getMany();
   }
 
-  // COUNTY MENTOR/RH:
-   //Retrieve overall mentee progress and mentor-level summaries
-   // within the County Mentor/RH user's assigned county.
-   
+  /**
+   * County Mentor/RH: retrieve overall mentee progress
+   * and mentor-level summaries within the assigned county.
+   */
   async findCountyProgress(countyMentorId: string) {
-    // 1. Find the County Mentor/RH user's active county assignment.
     const organizationAssignmentRepository =
       this.dataSource.getRepository(UserOrganizationAssignment);
 
@@ -272,7 +874,6 @@ export class ProgressService {
       };
     }
 
-    // 2. Retrieve overall mentee progress within the assigned counties.
     const progressRecords = await this.progressRepository
       .createQueryBuilder('progress')
       .innerJoinAndSelect('progress.mentee', 'mentee')
@@ -290,7 +891,6 @@ export class ProgressService {
       .orderBy('progress.createdAt', 'DESC')
       .getMany();
 
-    // 3. Group mentee progress by mentor.
     const mentorMap = new Map<
       string,
       {
@@ -328,7 +928,6 @@ export class ProgressService {
       summary.progressCount += 1;
     }
 
-    // 4. Prepare mentor-level summaries.
     const mentorSummaries = Array.from(mentorMap.values()).map(
       (summary) => ({
         mentorId: summary.mentorId,
@@ -346,7 +945,6 @@ export class ProgressService {
       }),
     );
 
-    // 5. Prepare individual mentee progress.
     const menteeProgress = progressRecords.map((record) => ({
       progressId: record.id,
       menteeId: record.menteeId,
@@ -371,9 +969,10 @@ export class ProgressService {
     };
   }
 
-  //Retrieve one mentee's overall progress
-   //for a specific cohort-module assignment
-   
+  /**
+   * Retrieve one mentee's overall progress
+   * for a specific cohort-module assignment.
+   */
   async findByMenteeAndAssignment(
     menteeId: string,
     assignmentId: string,

@@ -31,7 +31,6 @@ export class FacilityAssessmentsService {
     private readonly dataSource: DataSource,
   ) {}
 
-  // Creates a new draft when starting an assessment.
   async createDraft(facilityId: string): Promise<FacilityAssessment> {
     const facility = await this.facilityRepository.findOne({
       where: { id: facilityId },
@@ -64,13 +63,26 @@ export class FacilityAssessmentsService {
     return this.assessmentRepository.save(assessment);
   }
 
-  // Retrieves an assessment by ID.
   async findOne(id: string): Promise<FacilityAssessment> {
     const assessment = await this.assessmentRepository.findOne({
       where: { id },
       relations: {
         facility: true,
-        template: true,
+        template: {
+          sections: {
+            questions: true,
+          },
+        },
+      },
+      order: {
+        template: {
+          sections: {
+            order: 'ASC',
+            questions: {
+              order: 'ASC',
+            },
+          },
+        },
       },
     });
 
@@ -81,7 +93,6 @@ export class FacilityAssessmentsService {
     return assessment;
   }
 
-  // Retrieves assessments for a facility.
   async findByFacility(
     facilityId: string,
   ): Promise<FacilityAssessment[]> {
@@ -104,7 +115,6 @@ export class FacilityAssessmentsService {
     });
   }
 
-  // Submits a completed facility assessment.
   async submitAssessment(id: string) {
     const assessment = await this.assessmentRepository.findOne({
       where: { id },
@@ -125,7 +135,8 @@ export class FacilityAssessmentsService {
 
     if (!score.isComplete) {
       throw new BadRequestException({
-        message: 'Assessment cannot be submitted because required questions are incomplete or invalid.',
+        message:
+          'Assessment cannot be submitted because required questions are incomplete or invalid.',
         incompleteSections: score.sections
           .filter((section) => !section.isComplete)
           .map((section) => ({
@@ -143,7 +154,8 @@ export class FacilityAssessmentsService {
     assessment.submittedAt = new Date();
 
     const savedAssessment = await this.dataSource.transaction(
-      async (manager) => manager.getRepository(FacilityAssessment).save(assessment),
+      async (manager) =>
+        manager.getRepository(FacilityAssessment).save(assessment),
     );
 
     return {

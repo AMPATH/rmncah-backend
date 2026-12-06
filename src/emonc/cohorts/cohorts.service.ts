@@ -1,8 +1,9 @@
-
 import {
   Injectable,
   NotFoundException,
   BadRequestException,
+  ForbiddenException,
+  Logger,
 } from '@nestjs/common';
 
 import { InjectRepository } from '@nestjs/typeorm';
@@ -23,8 +24,15 @@ import {
   CohortMembershipStatus,
 } from './enum/cohorts.enum.js';
 
+import { EmailService } from '../../shared/email/email.service.js';
+import { AccountStatus } from '../../shared/users/enum/users.enum.js';
+import { SystemModule } from '../../shared/rbac/enum/system-module.enum.js';
+import { UserRoleAssignment } from '../../shared/rbac/user-role-assignments/entities/user-role-assignment.entity.js';
+
 @Injectable()
 export class CohortsService {
+  private readonly logger = new Logger(CohortsService.name);
+
   constructor(
     @InjectRepository(Cohort)
     private readonly cohortRepository: Repository<Cohort>,
@@ -39,7 +47,34 @@ export class CohortsService {
     private readonly userRepository: Repository<User>,
 
     private readonly dataSource: DataSource,
+
+    private readonly emailService: EmailService,
   ) {}
+
+  // CONFIRM THE COHORT BELONGS TO THE MENTOR
+  async assertOwner(cohortId: string, mentorId: string): Promise<void> {
+    const owns = await this.cohortRepository.exists({
+      where: { id: cohortId, mentorId },
+    });
+
+    if (!owns) {
+      throw new ForbiddenException('You are not the mentor of this cohort');
+    }
+  }
+
+  // GET THE LOGGED-IN MENTOR'S COHORTS
+  async findMine(mentorId: string): Promise<Cohort[]> {
+    return this.cohortRepository.find({
+      where: { mentorId },
+      relations: {
+        facility: true,
+        memberships: true,
+      },
+      order: {
+        createdAt: 'DESC',
+      },
+    });
+  }
 
   // CREATE COHORT
   async create(dto: CreateCohortDto): Promise<Cohort> {
@@ -233,8 +268,9 @@ export class CohortsService {
   async addMentee(
     cohortId: string,
     dto: AddMenteeDto,
+    mentorId: string,
   ): Promise<CohortMentee> {
-    return this.dataSource.transaction(async (manager) => {
+    const result = await this.dataSource.transaction(async (manager) => {
       // Lock the mentee row.
       const mentee = await manager.findOne(User, {
         where: { id: dto.menteeId },
@@ -255,6 +291,10 @@ export class CohortsService {
         throw new NotFoundException('Cohort not found');
       }
 
+      if (cohort.mentorId !== mentorId) {
+        throw new ForbiddenException('You are not the mentor of this cohort');
+      }
+
       if (
         cohort.status !== CohortStatus.DRAFT &&
         cohort.status !== CohortStatus.ACTIVE
@@ -264,22 +304,40 @@ export class CohortsService {
         );
       }
 
+      if (mentee.status !== AccountStatus.ACTIVE) {
+        throw new BadRequestException('The mentee account is not active');
+      }
+
+      // The user must hold an active EmONC MENTEE role.
+      const now = new Date();
+
+      const menteeRoles = await manager
+        .getRepository(UserRoleAssignment)
+        .createQueryBuilder('ra')
+        .innerJoin('ra.role', 'role')
+        .innerJoin('ra.organizationAssignment', 'org')
+        .where('ra.userId = :menteeId', { menteeId: mentee.id })
+        .andWhere('org.userId = :menteeId')
+        .andWhere('role.code = :code', { code: 'MENTEE' })
+        .andWhere('role.module = :module', { module: SystemModule.EMONC })
+        .andWhere('role.isActive = :active', { active: true })
+        .andWhere('ra.revokedAt IS NULL')
+        .andWhere('(ra.expiresAt IS NULL OR ra.expiresAt > :now)', { now })
+        .andWhere('org.startDate <= :now')
+        .andWhere('org.endDate IS NULL')
+        .getCount();
+
+      if (menteeRoles === 0) {
+        throw new BadRequestException('The user is not an active EmONC mentee');
+      }
+
       // Prevent assignment when an active or paused membership exists.
-      const existingMembership = await manager.findOne(
-        CohortMentee,
-        {
-          where: [
-            {
-              menteeId: dto.menteeId,
-              status: CohortMembershipStatus.ACTIVE,
-            },
-            {
-              menteeId: dto.menteeId,
-              status: CohortMembershipStatus.PAUSED,
-            },
-          ],
-        },
-      );
+      const existingMembership = await manager.findOne(CohortMentee, {
+        where: [
+          { menteeId: mentee.id, status: CohortMembershipStatus.ACTIVE },
+          { menteeId: mentee.id, status: CohortMembershipStatus.PAUSED },
+        ],
+      });
 
       if (existingMembership) {
         throw new BadRequestException(
@@ -293,8 +351,50 @@ export class CohortsService {
         status: CohortMembershipStatus.ACTIVE,
       });
 
-      return manager.save(CohortMentee, membership);
+      const saved = await manager.save(CohortMentee, membership);
+
+      return { saved, mentee, cohortName: cohort.name };
     });
+
+    // Send only after the membership has been committed.
+    await this.sendAddedToCohortEmail(result.mentee, result.cohortName);
+
+    return result.saved;
+  }
+
+  // EMAIL THE MENTEE
+  private async sendAddedToCohortEmail(
+    mentee: User,
+    cohortName: string,
+  ): Promise<void> {
+    const escape = (value: string) =>
+      value.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+    const fullName = `${mentee.firstName} ${mentee.lastName}`;
+
+    try {
+      await this.emailService.sendEmail({
+        to: mentee.email,
+        subject: 'You have been added to a cohort',
+        text: [
+          `Hello ${fullName},`,
+          '',
+          `You have been added to the cohort "${cohortName}".`,
+          'Log in to the RMNCAH System to view it.',
+        ].join('\n'),
+        html: `
+          <p>Hello ${escape(fullName)},</p>
+          <p>You have been added to the cohort <strong>${escape(cohortName)}</strong>.</p>
+          <p>Log in to the RMNCAH System to view it.</p>
+        `,
+      });
+    } catch (error) {
+      // The mentee is already added, so the request must not fail.
+      this.logger.error(
+        `Cohort email failed for user ${mentee.id}`,
+        error instanceof Error ? error.stack : String(error),
+      );
+    }
   }
 
   // GET MENTEES IN A SPECIFIC COHORT

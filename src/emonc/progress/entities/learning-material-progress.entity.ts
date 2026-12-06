@@ -28,13 +28,13 @@ export class LearningMaterialProgress {
   id: string;
 
   @Column({
-    type: 'char',
+    type: 'varchar',
     length: 36,
   })
   sectionProgressId: string;
 
   @Column({
-    type: 'char',
+    type: 'varchar',
     length: 36,
   })
   learningMaterialId: string;
