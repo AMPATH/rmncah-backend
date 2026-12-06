@@ -33,7 +33,7 @@ describe('RolesController', () => {
       const result = await controller.findAll();
 
       expect(result).toEqual(roles);
-      expect(mockRolesService.findAll).toHaveBeenCalledWith(undefined);
+      expect(mockRolesService.findAll).toHaveBeenCalledWith(undefined, false);
     });
 
     it('should return roles filtered by module', async () => {
@@ -44,7 +44,7 @@ describe('RolesController', () => {
       const result = await controller.findAll(SystemModule.MPDSR);
 
       expect(result).toEqual(roles);
-      expect(mockRolesService.findAll).toHaveBeenCalledWith(SystemModule.MPDSR);
+      expect(mockRolesService.findAll).toHaveBeenCalledWith(SystemModule.MPDSR, false);
     });
   });
 

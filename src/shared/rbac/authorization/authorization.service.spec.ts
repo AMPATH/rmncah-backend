@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthorizationService } from './authorization.service.js';
 import { Permission } from '../permissions/entities/permission.entity.js';
 import { SystemModule } from '../enum/system-module.enum.js';
+import { UserPermissionAssignment } from '../user-permissions/entities/user-permission-assignment.entity.js';
 
 describe('AuthorizationService', () => {
   let service: AuthorizationService;
@@ -20,6 +21,18 @@ describe('AuthorizationService', () => {
   };
 
   const permissionRepositoryMock = {
+    createQueryBuilder: vi.fn(),
+  };
+
+  const directQueryBuilderMock = {
+    innerJoinAndSelect: vi.fn(),
+    innerJoin: vi.fn(),
+    where: vi.fn(),
+    andWhere: vi.fn(),
+    getMany: vi.fn(),
+  };
+
+  const userPermissionAssignmentRepositoryMock = {
     createQueryBuilder: vi.fn(),
   };
 
@@ -48,14 +61,30 @@ describe('AuthorizationService', () => {
   beforeEach(async () => {
     vi.clearAllMocks();
 
+    queryBuilderMock.getMany.mockReset().mockResolvedValue([]);
+    directQueryBuilderMock.getMany.mockReset().mockResolvedValue([]);
+
     queryBuilderMock.innerJoin.mockReturnValue(queryBuilderMock);
     queryBuilderMock.leftJoin.mockReturnValue(queryBuilderMock);
     queryBuilderMock.where.mockReturnValue(queryBuilderMock);
     queryBuilderMock.andWhere.mockReturnValue(queryBuilderMock);
     queryBuilderMock.distinct.mockReturnValue(queryBuilderMock);
 
+    directQueryBuilderMock.innerJoinAndSelect.mockReturnValue(
+      directQueryBuilderMock,
+    );
+    directQueryBuilderMock.innerJoin.mockReturnValue(
+      directQueryBuilderMock,
+    );
+    directQueryBuilderMock.where.mockReturnValue(directQueryBuilderMock);
+    directQueryBuilderMock.andWhere.mockReturnValue(directQueryBuilderMock);
+    directQueryBuilderMock.getMany.mockResolvedValue([]);
+
     permissionRepositoryMock.createQueryBuilder.mockReturnValue(
       queryBuilderMock,
+    );
+    userPermissionAssignmentRepositoryMock.createQueryBuilder.mockReturnValue(
+      directQueryBuilderMock,
     );
 
     const module: TestingModule = await Test.createTestingModule({
@@ -64,6 +93,10 @@ describe('AuthorizationService', () => {
         {
           provide: getRepositoryToken(Permission),
           useValue: permissionRepositoryMock,
+        },
+        {
+          provide: getRepositoryToken(UserPermissionAssignment),
+          useValue: userPermissionAssignmentRepositoryMock,
         },
       ],
     }).compile();
@@ -127,6 +160,84 @@ describe('AuthorizationService', () => {
       );
     });
 
+    it('should include direct grants in effective permissions for the selected scope', async () => {
+      const directPermission: Permission = {
+        ...mpdsrPermission,
+        id: 'permission-direct',
+        code: 'mpdsr.reports.export',
+        name: 'Export MPDSR Reports',
+      };
+
+      queryBuilderMock.getMany.mockResolvedValue([mpdsrPermission]);
+      directQueryBuilderMock.getMany.mockResolvedValue([
+        {
+          id: 'direct-assignment-1',
+          permissionId: directPermission.id,
+          permission: directPermission,
+        } as UserPermissionAssignment,
+      ]);
+
+      const result = await service.getUserPermissions(
+        'user-1',
+        SystemModule.MPDSR,
+        'organization-assignment-1',
+      );
+
+      expect(result.map((permission) => permission.code)).toEqual([
+        'mpdsr.cases.create',
+        'mpdsr.reports.export',
+      ]);
+      expect(
+        userPermissionAssignmentRepositoryMock.createQueryBuilder,
+      ).toHaveBeenCalledWith('userPermissionAssignment');
+      expect(directQueryBuilderMock.andWhere).toHaveBeenCalledWith(
+        'userPermissionAssignment.organizationAssignmentId = :organizationAssignmentId',
+        { organizationAssignmentId: 'organization-assignment-1' },
+      );
+    });
+
+    it('should not include direct grants outside the requested organizational scope', async () => {
+      queryBuilderMock.getMany.mockResolvedValue([mpdsrPermission]);
+      directQueryBuilderMock.getMany.mockResolvedValue([]);
+
+      const result = await service.getUserPermissions(
+        'user-1',
+        SystemModule.MPDSR,
+        'organization-assignment-1',
+      );
+
+      expect(result).toEqual([mpdsrPermission]);
+      expect(directQueryBuilderMock.andWhere).toHaveBeenCalledWith(
+        'userPermissionAssignment.organizationAssignmentId = :organizationAssignmentId',
+        { organizationAssignmentId: 'organization-assignment-1' },
+      );
+    });
+
+    it('should return permitted PCN role permissions without applying direct grants', async () => {
+      const pcnPermission: Permission = {
+        ...mpdsrPermission,
+        id: 'permission-pcn-escalations',
+        code: 'mpdsr.recommendation_escalations.read',
+        name: 'Read Recommendation Escalations',
+      };
+
+      queryBuilderMock.getMany.mockResolvedValue([pcnPermission]);
+
+      const result = await service.getUserPermissions(
+        'user-1',
+        SystemModule.MPDSR,
+      );
+
+      expect(result).toEqual([pcnPermission]);
+      expect(queryBuilderMock.andWhere).toHaveBeenCalledWith(
+        'role.code = :scopeIndependentRole',
+        { scopeIndependentRole: 'PCN_COORDINATOR' },
+      );
+      expect(
+        userPermissionAssignmentRepositoryMock.createQueryBuilder,
+      ).not.toHaveBeenCalled();
+    });
+
     it('should reject platform permission checks with an organizational assignment', async () => {
       await expect(
         service.getUserPermissions(
@@ -141,13 +252,21 @@ describe('AuthorizationService', () => {
       ).not.toHaveBeenCalled();
     });
 
-    it('should reject module permission checks without an organizational assignment', async () => {
-      await expect(
-        service.getUserPermissions('user-1', SystemModule.MPDSR),
-      ).rejects.toThrow(BadRequestException);
+    it('should return no permissions for scope-independent MPDSR access when the user has no PCN role', async () => {
+      queryBuilderMock.getMany.mockResolvedValue([]);
 
+      const result = await service.getUserPermissions(
+        'user-1',
+        SystemModule.MPDSR,
+      );
+
+      expect(result).toEqual([]);
+      expect(queryBuilderMock.andWhere).toHaveBeenCalledWith(
+        'role.code = :scopeIndependentRole',
+        { scopeIndependentRole: 'PCN_COORDINATOR' },
+      );
       expect(
-        permissionRepositoryMock.createQueryBuilder,
+        userPermissionAssignmentRepositoryMock.createQueryBuilder,
       ).not.toHaveBeenCalled();
     });
 
