@@ -20,6 +20,10 @@ import { TrainingModuleStatus } from '../../../modules/training-modules/enum/tra
 import { TrainingSessionStatus } from './enums/training-session-status.enum.js';
 import { TrainingSession } from './entities/training-sessions.entity.js';
 
+import { AuditService } from '../../../../shared/audit/audit.service.js';
+import { AuditAction } from '../../../../shared/audit/enums/audit-action.enum.js';
+import { AuditModule } from '../../../../shared/audit/enums/audit-module.enum.js';
+
 @Injectable()
 export class TrainingSessionsService {
   constructor(
@@ -28,6 +32,8 @@ export class TrainingSessionsService {
 
     @InjectRepository(CohortModuleAssignment)
     private readonly assignmentRepository: Repository<CohortModuleAssignment>,
+
+    private readonly audit: AuditService,
   ) {}
 
   private validateSchedule(
@@ -100,7 +106,26 @@ export class TrainingSessionsService {
       status: TrainingSessionStatus.PLANNED,
     });
 
-    return this.trainingSessionRepository.save(session);
+    const saved = await this.trainingSessionRepository.save(session);
+
+    await this.audit.recordSafe({
+      module: AuditModule.EMONC,
+      action: AuditAction.CREATED,
+      actorUserId: userId,
+      entityType: 'TRAINING_SESSION',
+      entityId: saved.id,
+      description: 'Training session scheduled',
+      afterValues: {
+        assignmentId,
+        startDate: saved.startDate,
+        startTime: saved.startTime,
+        endDate: saved.endDate,
+        endTime: saved.endTime,
+        status: saved.status,
+      },
+    });
+
+    return saved;
   }
 
   async findByAssignment(
@@ -175,9 +200,45 @@ export class TrainingSessionsService {
       updatedValues.endTime,
     );
 
+    const changedKeys = Object.keys(dto);
+    const current = session as unknown as Record<string, unknown>;
+    const previousValues: Record<string, unknown> = {};
+
+    for (const key of changedKeys) {
+      previousValues[key] = current[key] ?? null;
+    }
+
     Object.assign(session, dto);
 
-    return this.trainingSessionRepository.save(session);
+    const saved = await this.trainingSessionRepository.save(session);
+
+    const savedValues = saved as unknown as Record<string, unknown>;
+    const beforeValues: Record<string, unknown> = {};
+    const afterValues: Record<string, unknown> = {};
+
+    for (const key of changedKeys) {
+      const next = savedValues[key] ?? null;
+
+      if (JSON.stringify(previousValues[key]) !== JSON.stringify(next)) {
+        beforeValues[key] = previousValues[key];
+        afterValues[key] = next;
+      }
+    }
+
+    if (Object.keys(afterValues).length > 0) {
+      await this.audit.recordSafe({
+        module: AuditModule.EMONC,
+        action: AuditAction.UPDATED,
+        actorUserId: userId,
+        entityType: 'TRAINING_SESSION',
+        entityId: sessionId,
+        description: 'Training session updated',
+        beforeValues,
+        afterValues,
+      });
+    }
+
+    return saved;
   }
 
   async updateStatus(
@@ -196,9 +257,24 @@ export class TrainingSessionsService {
       );
     }
 
+    const previousStatus = session.status;
+
     session.status = dto.status;
 
-    return this.trainingSessionRepository.save(session);
+    const saved = await this.trainingSessionRepository.save(session);
+
+    await this.audit.recordSafe({
+      module: AuditModule.EMONC,
+      action: AuditAction.UPDATED,
+      actorUserId: userId,
+      entityType: 'TRAINING_SESSION',
+      entityId: sessionId,
+      description: 'Training session status changed',
+      beforeValues: { status: previousStatus },
+      afterValues: { status: saved.status },
+    });
+
+    return saved;
   }
 
   async remove(
@@ -213,7 +289,26 @@ export class TrainingSessionsService {
       );
     }
 
+    const removedSnapshot = {
+      assignmentId: session.assignmentId,
+      startDate: session.startDate,
+      startTime: session.startTime,
+      endDate: session.endDate,
+      endTime: session.endTime,
+      status: session.status,
+    };
+
     await this.trainingSessionRepository.remove(session);
+
+    await this.audit.recordSafe({
+      module: AuditModule.EMONC,
+      action: AuditAction.DELETED,
+      actorUserId: userId,
+      entityType: 'TRAINING_SESSION',
+      entityId: sessionId,
+      description: 'Training session deleted',
+      beforeValues: removedSnapshot,
+    });
 
     return {
       message: 'Training session deleted successfully',
