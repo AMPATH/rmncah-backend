@@ -24,10 +24,10 @@ import { JwtAuthGuard } from './auth/guards/jwt-auth.guard.js';
 import { EmailModule } from './shared/email/email.module.js';
 import { InvitationsModule } from './shared/invitations/invitations.module.js';
 import { FileStorageModule } from './shared/file-storage/file-storage.module.js';
+import { AuditModule } from './shared/audit/audit.module.js';
 
 export const { ObserveModule, ObserveInstrument } = createObserveModule();
 
-import { AuditModule } from './shared/audit/audit.module.js';
 
 @Module({
   imports: [
