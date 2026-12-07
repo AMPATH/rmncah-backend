@@ -9,7 +9,6 @@ import { UserOrganizationAssignment } from '../../user-organization-assignments/
 
 import { Role } from '../roles/entities/role.entity.js';
 import { AuthorizationModule } from '../authorization/authorization.module.js';
-import { RbacAuditModule } from '../audit/rbac-audit.module.js';
 
 import { UserRoleAssignment } from './entities/user-role-assignment.entity.js';
 import { UserRoleAssignmentsController } from './user-role-assignments.controller.js';
@@ -25,7 +24,6 @@ import { UserRoleAssignmentsService } from './user-role-assignments.service.js';
       Facility,
     ]),
     AuthorizationModule,
-    RbacAuditModule,
   ],
   controllers: [UserRoleAssignmentsController],
   providers: [UserRoleAssignmentsService, JwtAuthGuard],
