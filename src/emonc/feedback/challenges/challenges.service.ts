@@ -465,7 +465,7 @@ export class ChallengesService {
       trainingModuleId,
     );
 
-    const beforeValues = { ...challenge };
+    const beforeValues = { facilityId: challenge.facilityId, status: challenge.status };
 
     Object.assign(challenge, dto);
 
