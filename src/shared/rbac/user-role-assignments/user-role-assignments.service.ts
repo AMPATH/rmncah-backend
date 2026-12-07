@@ -19,7 +19,8 @@ import { OrganizationLevel } from '../../user-organization-assignments/enum/orga
 import { Role } from '../roles/entities/role.entity.js';
 import { RoleScopeType } from '../enum/role-scope-type.enum.js';
 import { SystemModule } from '../enum/system-module.enum.js';
-import { RbacAuditService } from '../audit/rbac-audit.service.js';
+import { AuditService } from '../../audit/audit.service.js';
+import { AuditModule } from '../../audit/enums/audit-module.enum.js';
 
 import { UserRoleAssignment } from './entities/user-role-assignment.entity.js';
 import { CreateUserRoleAssignmentDto } from './dto/create-user-role-assignment.dto.js';
@@ -42,7 +43,7 @@ export class UserRoleAssignmentsService {
     @InjectRepository(Facility)
     private readonly facilityRepository: Repository<Facility>,
 
-    private readonly audit: RbacAuditService,
+    private readonly audit: AuditService,
   ) {}
 
   /**
@@ -454,6 +455,7 @@ export class UserRoleAssignmentsService {
     await this.audit.record(
       {
         actorUserId: assignedBy,
+        module: AuditModule.RBAC,
         action: 'ROLE_ASSIGNED',
         entityType: 'USER_ROLE_ASSIGNMENT',
         entityId: saved.id,
@@ -573,6 +575,7 @@ export class UserRoleAssignmentsService {
 
     await this.audit.record({
       actorUserId: revokedBy,
+      module: AuditModule.RBAC,
       action: 'ROLE_REVOKED',
       entityType: 'USER_ROLE_ASSIGNMENT',
       entityId: saved.id,
