@@ -13,6 +13,10 @@ import { UpdateRecommendationDto } from './dto/update-recommendation.dto.js';
 import { Recommendation } from './entities/recommendation.entity.js';
 import { RecommendationPriority, RecommendationStatus } from './enums/recommendations.enum.js';
 
+import { AuditService } from '../../../shared/audit/audit.service.js';
+import { AuditAction } from '../../../shared/audit/enums/audit-action.enum.js';
+import { AuditModule } from '../../../shared/audit/enums/audit-module.enum.js';
+
 @Injectable()
 export class RecommendationsService {
   constructor(
@@ -21,10 +25,15 @@ export class RecommendationsService {
 
     @InjectRepository(Finding)
     private readonly findingRepository: Repository<Finding>,
+
+    private readonly audit: AuditService,
   ) {}
 
   // Create a recommendation for a finding.
-  async create(dto: CreateRecommendationDto): Promise<Recommendation> {
+  async create(
+    dto: CreateRecommendationDto,
+    actorUserId?: string | null,
+  ): Promise<Recommendation> {
     const finding = await this.findingRepository.findOne({
       where: { id: dto.findingId },
     });
@@ -50,7 +59,24 @@ export class RecommendationsService {
         : null,
     });
 
-    return this.recommendationRepository.save(recommendation);
+    const saved = await this.recommendationRepository.save(recommendation);
+
+    await this.audit.recordSafe({
+      module: AuditModule.EMONC,
+      action: AuditAction.CREATED,
+      actorUserId: actorUserId ?? null,
+      entityType: 'RECOMMENDATION',
+      entityId: saved.id,
+      description: 'Recommendation created',
+      afterValues: {
+        findingId: saved.findingId,
+        priority: saved.priority,
+        status: saved.status,
+        targetDate: saved.targetDate,
+      },
+    });
+
+    return saved;
   }
 
   // Get all recommendations for a finding.
@@ -110,8 +136,16 @@ export class RecommendationsService {
   async update(
     id: string,
     dto: UpdateRecommendationDto,
+    actorUserId?: string | null,
   ): Promise<Recommendation> {
     const recommendation = await this.findOne(id);
+
+    const previous: Record<string, unknown> = {
+      title: recommendation.title,
+      description: recommendation.description,
+      priority: recommendation.priority,
+      targetDate: recommendation.targetDate,
+    };
 
     if (dto.title !== undefined) {
       recommendation.title = dto.title;
@@ -131,18 +165,62 @@ export class RecommendationsService {
         : null;
     }
 
-    return this.recommendationRepository.save(recommendation);
+    const saved = await this.recommendationRepository.save(recommendation);
+
+    const current = saved as unknown as Record<string, unknown>;
+    const beforeValues: Record<string, unknown> = {};
+    const afterValues: Record<string, unknown> = {};
+
+    for (const key of Object.keys(previous)) {
+      const next = current[key] ?? null;
+
+      if (JSON.stringify(previous[key] ?? null) !== JSON.stringify(next)) {
+        beforeValues[key] = previous[key] ?? null;
+        afterValues[key] = next;
+      }
+    }
+
+    if (Object.keys(afterValues).length > 0) {
+      await this.audit.recordSafe({
+        module: AuditModule.EMONC,
+        action: AuditAction.UPDATED,
+        actorUserId: actorUserId ?? null,
+        entityType: 'RECOMMENDATION',
+        entityId: id,
+        description: 'Recommendation updated',
+        beforeValues,
+        afterValues,
+      });
+    }
+
+    return saved;
   }
 
   // Update recommendation status.
   async updateStatus(
     id: string,
     status: RecommendationStatus,
+    actorUserId?: string | null,
   ): Promise<Recommendation> {
     const recommendation = await this.findOne(id);
 
+    const previousStatus = recommendation.status;
+
     recommendation.status = status;
 
-    return this.recommendationRepository.save(recommendation);
+    const saved = await this.recommendationRepository.save(recommendation);
+
+    await this.audit.recordSafe({
+      module: AuditModule.EMONC,
+      action: AuditAction.UPDATED,
+      actorUserId: actorUserId ?? null,
+      entityType: 'RECOMMENDATION',
+      entityId: id,
+      description: 'Recommendation status changed',
+      beforeValues: { status: previousStatus },
+      afterValues: { status: saved.status },
+    });
+
+    return saved;
   }
 }

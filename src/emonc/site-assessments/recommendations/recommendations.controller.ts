@@ -6,6 +6,7 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  Req,
 } from '@nestjs/common';
 
 import { RecommendationsService } from './recommendations.service.js';
@@ -23,8 +24,11 @@ export class RecommendationsController {
 
   // Create a recommendation for a finding
   @Post()
-  create(@Body() dto: CreateRecommendationDto) {
-    return this.recommendationsService.create(dto);
+  create(@Body() dto: CreateRecommendationDto, @Req() req: any) {
+    return this.recommendationsService.create(
+      dto,
+      req.user?.id ?? req.user?.userId ?? null,
+    );
   }
 
   // Get all recommendations linked to a finding
@@ -54,8 +58,13 @@ export class RecommendationsController {
   update(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateRecommendationDto,
+    @Req() req: any,
   ) {
-    return this.recommendationsService.update(id, dto);
+    return this.recommendationsService.update(
+      id,
+      dto,
+      req.user?.id ?? req.user?.userId ?? null,
+    );
   }
 
   // Update recommendation status
@@ -63,7 +72,12 @@ export class RecommendationsController {
   updateStatus(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateRecommendationStatusDto,
+    @Req() req: any,
   ) {
-    return this.recommendationsService.updateStatus(id, dto.status);
+    return this.recommendationsService.updateStatus(
+      id,
+      dto.status,
+      req.user?.id ?? req.user?.userId ?? null,
+    );
   }
 }
