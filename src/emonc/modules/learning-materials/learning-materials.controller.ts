@@ -13,6 +13,7 @@ import {
   UseGuards,
   UseInterceptors,
   BadRequestException,
+  Req,
 } from '@nestjs/common';
 
 import { FileInterceptor } from '@nestjs/platform-express';
@@ -120,11 +121,13 @@ export class LearningMaterialsController {
   )
   create(
     @Body() createLearningMaterialDto: CreateLearningMaterialDto,
+    @Req() req: { user?: { id?: string; userId?: string } },
     @UploadedFile() file?: Express.Multer.File,
   ) {
     return this.learningMaterialsService.create(
       createLearningMaterialDto,
       file,
+      req.user?.id ?? req.user?.userId ?? null,
     );
   }
 
@@ -188,18 +191,23 @@ export class LearningMaterialsController {
   update(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() updateLearningMaterialDto: UpdateLearningMaterialDto,
+    @Req() req: { user?: { id?: string; userId?: string } },
     @UploadedFile() file?: Express.Multer.File,
   ) {
     return this.learningMaterialsService.update(
       id,
       updateLearningMaterialDto,
       file,
+      req.user?.id ?? req.user?.userId ?? null,
     );
   }
 
   // Delete a learning material
   @Delete(':id')
-  remove(@Param('id', ParseUUIDPipe) id: string) {
-    return this.learningMaterialsService.remove(id);
+  remove(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Req() req: { user?: { id?: string; userId?: string } },
+  ) {
+    return this.learningMaterialsService.remove(id, req.user?.id ?? req.user?.userId ?? null);
   }
 }
