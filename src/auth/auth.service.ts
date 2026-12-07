@@ -127,14 +127,6 @@ export class AuthService {
     loginDto.email,
   );
 
-  console.log('LOGIN CHECK:', {
-    userFound: !!user,
-    email: loginDto.email,
-    hasPasswordHash: !!user?.passwordHash,
-    status: user?.status,
-    accountStatusActive: user?.status === AccountStatus.ACTIVE,
-  });
-
   if (!user || !user.passwordHash || user.status !== AccountStatus.ACTIVE) {
     await this.audit.recordSafe({
       module: AuditModule.AUTH,
@@ -145,7 +137,6 @@ export class AuthService {
       entityId: user?.id ?? null,
       description: 'Login failed: account unavailable',
       metadata: {
-        email: loginDto.email.toLowerCase(),
         reason: !user
           ? 'ACCOUNT_NOT_FOUND'
           : !user.passwordHash
@@ -162,8 +153,6 @@ export class AuthService {
     loginDto.password,
   );
 
-  console.log('PASSWORD VERIFICATION:', passwordIsValid);
-
   if (!passwordIsValid) {
     await this.audit.recordSafe({
       module: AuditModule.AUTH,
@@ -174,7 +163,6 @@ export class AuthService {
       entityId: user.id,
       description: 'Login failed: invalid password',
       metadata: {
-        email: loginDto.email.toLowerCase(),
         reason: 'INVALID_PASSWORD',
       },
     });
