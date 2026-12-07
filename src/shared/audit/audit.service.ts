@@ -12,6 +12,7 @@ import {
 
 import { User } from '../users/entities/user.entity.js';
 import { AuditLog } from './audit-log.entity.js';
+import { getAuditContext } from './audit-context.js';
 import { AUDIT_DEFAULT_LIMIT, AUDIT_MAX_LIMIT } from './audit.constants.js';
 import type {
   AuditEntry,
@@ -51,6 +52,8 @@ export class AuditService {
       ? manager.getRepository(AuditLog)
       : this.auditRepository;
 
+    const context = getAuditContext();
+
     await repository.save(
       repository.create({
         module: entry.module,
@@ -61,9 +64,9 @@ export class AuditService {
         entityId: entry.entityId ?? null,
         description: truncate(entry.description, 255),
         organizationId: entry.organizationId ?? null,
-        requestId: truncate(entry.requestId, 64),
-        ipAddress: truncate(entry.ipAddress, 45),
-        userAgent: truncate(entry.userAgent, 512),
+        requestId: truncate(entry.requestId ?? context?.requestId, 64),
+        ipAddress: truncate(entry.ipAddress ?? context?.ipAddress, 45),
+        userAgent: truncate(entry.userAgent ?? context?.userAgent, 512),
         beforeValues: entry.beforeValues ?? null,
         afterValues: entry.afterValues ?? null,
         metadata: entry.metadata ?? null,
