@@ -14,7 +14,8 @@ import { UserOrganizationAssignment } from '../../user-organization-assignments/
 
 import { Permission } from '../permissions/entities/permission.entity.js';
 import { SystemModule } from '../enum/system-module.enum.js';
-import { RbacAuditService } from '../audit/rbac-audit.service.js';
+import { AuditService } from '../../audit/audit.service.js';
+import { AuditModule } from '../../audit/enums/audit-module.enum.js';
 
 import { UserPermissionAssignment } from './entities/user-permission-assignment.entity.js';
 import { GrantUserPermissionDto } from './dto/grant-user-permission.dto.js';
@@ -28,7 +29,7 @@ export class UserPermissionsService {
     @InjectRepository(User)
     private readonly userRepository: Repository<User>,
 
-    private readonly audit: RbacAuditService,
+    private readonly audit: AuditService,
   ) {}
 
   /**
@@ -189,6 +190,7 @@ export class UserPermissionsService {
         await this.audit.record(
           {
             actorUserId,
+            module: AuditModule.RBAC,
             action: 'USER_PERMISSION_GRANTED',
             entityType: 'USER_PERMISSION_ASSIGNMENT',
             entityId: saved.id,
@@ -262,6 +264,7 @@ export class UserPermissionsService {
         await this.audit.record(
           {
             actorUserId,
+            module: AuditModule.RBAC,
             action: 'USER_PERMISSION_REVOKED',
             entityType: 'USER_PERMISSION_ASSIGNMENT',
             entityId: saved.id,
