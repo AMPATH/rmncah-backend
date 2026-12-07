@@ -1,7 +1,3 @@
-/**
- * Every action that can be written to the audit log.
- * The column is varchar(50), so keep values short and UPPER_SNAKE_CASE.
- */
 export const AuditAction = {
   // RBAC (existing values, preserved exactly for historical records)
   ROLE_CREATED: 'ROLE_CREATED',
@@ -36,6 +32,12 @@ export const AuditAction = {
   REJECTED: 'REJECTED',
   ESCALATED: 'ESCALATED',
   EXPORTED: 'EXPORTED',
+
+  // Invitations
+  INVITATION_SENT: 'INVITATION_SENT',
+  INVITATION_RESENT: 'INVITATION_RESENT',
+  INVITATION_REVOKED: 'INVITATION_REVOKED',
+  INVITATION_ACCEPTED: 'INVITATION_ACCEPTED',
 } as const;
 
 export type AuditAction = (typeof AuditAction)[keyof typeof AuditAction];

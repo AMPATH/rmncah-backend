@@ -7,6 +7,7 @@ export const AuditModule = {
   EMONC: 'EMONC',
   REPORTING: 'REPORTING',
   PLATFORM: 'PLATFORM',
+  INVITATIONS: 'INVITATIONS',
 } as const;
 
 export type AuditModule = (typeof AuditModule)[keyof typeof AuditModule];
