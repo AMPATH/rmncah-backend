@@ -548,7 +548,7 @@ export class UsersService {
   }
 
   // Restore a previously soft-deactivated user account.
-  async restore(id: string): Promise<void> {
+  async restore(id: string, actorUserId?: string | null): Promise<void> {
     await this.dataSource.transaction(async (manager) => {
       const userRepository = manager.getRepository(User);
 
@@ -577,12 +577,28 @@ export class UsersService {
         );
       }
 
+      const restoredStatus = user.statusBeforeDeletion;
+
       // Restore the exact status that existed before deactivation.
       user.status = user.statusBeforeDeletion;
       user.statusBeforeDeletion = null;
       user.deletedBy = null;
 
       await userRepository.recover(user);
+
+      await this.audit.record(
+        {
+          module: AuditModule.USERS,
+          action: AuditAction.RESTORED,
+          actorUserId: actorUserId ?? null,
+          entityType: 'USER',
+          entityId: id,
+          description: 'User account restored',
+          beforeValues: { status: AccountStatus.DEACTIVATED },
+          afterValues: { status: restoredStatus },
+        },
+        manager,
+      );
     });
   }
 }
