@@ -25,13 +25,29 @@ export class AuditLogResponseDto {
   @ApiPropertyOptional({ nullable: true }) requestId: string | null;
   @ApiPropertyOptional({ nullable: true }) ipAddress: string | null;
   @ApiPropertyOptional({ nullable: true }) userAgent: string | null;
-  @ApiPropertyOptional({ nullable: true, type: 'object' })
+  @ApiPropertyOptional({
+    nullable: true,
+    type: 'object',
+    additionalProperties: true,
+  })
   beforeValues: Record<string, unknown> | null;
-  @ApiPropertyOptional({ nullable: true, type: 'object' })
+  @ApiPropertyOptional({
+    nullable: true,
+    type: 'object',
+    additionalProperties: true,
+  })
   afterValues: Record<string, unknown> | null;
-  @ApiPropertyOptional({ nullable: true, type: 'object' })
+  @ApiPropertyOptional({
+    nullable: true,
+    type: 'object',
+    additionalProperties: true,
+  })
   metadata: Record<string, unknown> | null;
-  @ApiPropertyOptional({ nullable: true, type: 'object' })
+  @ApiPropertyOptional({
+    nullable: true,
+    type: 'object',
+    additionalProperties: true,
+  })
   details: Record<string, unknown> | null;
   @ApiProperty() createdAt: Date;
 }

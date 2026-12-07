@@ -28,7 +28,6 @@ import { AuditModule } from './shared/audit/audit.module.js';
 
 export const { ObserveModule, ObserveInstrument } = createObserveModule();
 
-
 @Module({
   imports: [
     AuditModule,
