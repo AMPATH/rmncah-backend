@@ -27,8 +27,11 @@ import { FileStorageModule } from './shared/file-storage/file-storage.module.js'
 
 export const { ObserveModule, ObserveInstrument } = createObserveModule();
 
+import { AuditModule } from './shared/audit/audit.module.js';
+
 @Module({
   imports: [
+    AuditModule,
     ScheduleModule.forRoot(),
     ConfigModule.forRoot({
       isGlobal: true,
