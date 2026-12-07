@@ -6,7 +6,7 @@ import {
   Param,
   ParseUUIDPipe,
   Patch,
-  Post,,
+  Post,
   Req,
 } from '@nestjs/common';
 
