@@ -114,7 +114,7 @@ export class CohortsController {
     @CurrentUser() user: AuthenticatedUser,
   ) {
     await this.cohortsService.assertOwner(id, user.id);
-    return this.cohortsService.pauseMentee(id, menteeId);
+    return this.cohortsService.pauseMentee(id, menteeId, user.id);
   }
 
   // RESUME A MENTEE'S MEMBERSHIP
@@ -125,7 +125,7 @@ export class CohortsController {
     @CurrentUser() user: AuthenticatedUser,
   ) {
     await this.cohortsService.assertOwner(id, user.id);
-    return this.cohortsService.resumeMentee(id, menteeId);
+    return this.cohortsService.resumeMentee(id, menteeId, user.id);
   }
 
   // REMOVE A MENTEE FROM A COHORT

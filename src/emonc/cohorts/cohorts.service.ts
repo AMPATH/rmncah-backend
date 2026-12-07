@@ -430,6 +430,24 @@ export class CohortsService {
 
       const saved = await manager.save(CohortMentee, membership);
 
+      // Commits or rolls back together with the membership.
+      await this.audit.record(
+        {
+          module: AuditModule.EMONC,
+          action: AuditAction.CREATED,
+          actorUserId: mentorId,
+          entityType: 'COHORT_MENTEE',
+          entityId: saved.id,
+          description: 'Mentee added to cohort',
+          afterValues: {
+            cohortId: cohort.id,
+            menteeId: mentee.id,
+            status: saved.status,
+          },
+        },
+        manager,
+      );
+
       return { saved, mentee, cohortName: cohort.name };
     });
 
@@ -532,6 +550,7 @@ export class CohortsService {
   async pauseMentee(
     cohortId: string,
     menteeId: string,
+    actorUserId?: string | null,
   ): Promise<CohortMentee> {
     const membership = await this.cohortMenteeRepository.findOne({
       where: {
@@ -550,13 +569,27 @@ export class CohortsService {
     membership.status = CohortMembershipStatus.PAUSED;
     membership.pausedAt = new Date();
 
-    return this.cohortMenteeRepository.save(membership);
+    const saved = await this.cohortMenteeRepository.save(membership);
+
+    await this.audit.recordSafe({
+      module: AuditModule.EMONC,
+      action: AuditAction.UPDATED,
+      actorUserId: actorUserId ?? null,
+      entityType: 'COHORT_MENTEE',
+      entityId: saved.id,
+      description: 'Mentee membership paused',
+      beforeValues: { status: CohortMembershipStatus.ACTIVE },
+      afterValues: { cohortId, menteeId, status: saved.status },
+    });
+
+    return saved;
   }
 
   // RESUME A MENTEE'S MEMBERSHIP
   async resumeMentee(
     cohortId: string,
     menteeId: string,
+    actorUserId?: string | null,
   ): Promise<CohortMentee> {
     const membership = await this.cohortMenteeRepository.findOne({
       where: {
@@ -575,7 +608,20 @@ export class CohortsService {
     membership.status = CohortMembershipStatus.ACTIVE;
     membership.resumedAt = new Date();
 
-    return this.cohortMenteeRepository.save(membership);
+    const saved = await this.cohortMenteeRepository.save(membership);
+
+    await this.audit.recordSafe({
+      module: AuditModule.EMONC,
+      action: AuditAction.UPDATED,
+      actorUserId: actorUserId ?? null,
+      entityType: 'COHORT_MENTEE',
+      entityId: saved.id,
+      description: 'Mentee membership resumed',
+      beforeValues: { status: CohortMembershipStatus.PAUSED },
+      afterValues: { cohortId, menteeId, status: saved.status },
+    });
+
+    return saved;
   }
 
   // REMOVE A MENTEE FROM A COHORT
