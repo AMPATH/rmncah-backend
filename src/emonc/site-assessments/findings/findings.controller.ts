@@ -6,7 +6,8 @@ import {
   Param,
   ParseUUIDPipe,
   Patch,
-  Post,
+  Post,,
+  Req,
 } from '@nestjs/common';
 
 import { FindingsService } from './findings.service.js';
@@ -21,8 +22,11 @@ export class FindingsController {
 
   // Create a manual finding
   @Post()
-  create(@Body() dto: CreateFindingDto) {
-    return this.findingsService.create(dto);
+  create(@Body() dto: CreateFindingDto, @Req() req: any) {
+    return this.findingsService.create(
+      dto,
+      req.user?.id ?? req.user?.userId ?? null,
+    );
   }
 
   // Get all findings for a facility assessment
@@ -44,13 +48,24 @@ export class FindingsController {
   update(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateFindingDto,
+    @Req() req: any,
   ) {
-    return this.findingsService.update(id, dto);
+    return this.findingsService.update(
+      id,
+      dto,
+      req.user?.id ?? req.user?.userId ?? null,
+    );
   }
 
   // Mark finding as addressed
   @Patch(':id/address')
-  markAsAddressed(@Param('id', ParseUUIDPipe) id: string) {
-    return this.findingsService.markAsAddressed(id);
+  markAsAddressed(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Req() req: any,
+  ) {
+    return this.findingsService.markAsAddressed(
+      id,
+      req.user?.id ?? req.user?.userId ?? null,
+    );
   }
 }

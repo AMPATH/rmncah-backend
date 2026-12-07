@@ -21,6 +21,10 @@ import { AssessmentResponse } from '../responses/entities/assessment-response.en
 import { AssessmentQuestionType } from '../templates/enums/assessment-question.enum.js';
 import { FindingSource, FindingStatus } from './enums/findings.enum.js';
 
+import { AuditService } from '../../../shared/audit/audit.service.js';
+import { AuditAction } from '../../../shared/audit/enums/audit-action.enum.js';
+import { AuditModule } from '../../../shared/audit/enums/audit-module.enum.js';
+
 interface ScoredPart {
   key: string;
   label?: string;
@@ -46,6 +50,8 @@ export class FindingsService {
 
     @InjectRepository(AssessmentResponse)
     private readonly responseRepository: Repository<AssessmentResponse>,
+
+    private readonly audit: AuditService,
   ) {}
 
   // Normalize YES/NO answers.
@@ -231,7 +237,10 @@ export class FindingsService {
   }
 
   // Create a manual finding.
-  async create(dto: CreateFindingDto): Promise<Finding> {
+  async create(
+    dto: CreateFindingDto,
+    actorUserId?: string | null,
+  ): Promise<Finding> {
     const assessment = await this.assessmentRepository.findOne({
       where: { id: dto.facilityAssessmentId },
     });
@@ -300,7 +309,25 @@ export class FindingsService {
       status: FindingStatus.OPEN,
     });
 
-    return this.findingRepository.save(finding);
+    const saved = await this.findingRepository.save(finding);
+
+    await this.audit.recordSafe({
+      module: AuditModule.EMONC,
+      action: AuditAction.CREATED,
+      actorUserId: actorUserId ?? null,
+      entityType: 'FINDING',
+      entityId: saved.id,
+      description: 'Finding created',
+      afterValues: {
+        facilityAssessmentId: saved.facilityAssessmentId,
+        sectionId: saved.sectionId,
+        questionId: saved.questionId,
+        source: saved.source,
+        status: saved.status,
+      },
+    });
+
+    return saved;
   }
 
   // Get all findings for an assessment.
@@ -349,8 +376,14 @@ export class FindingsService {
   async update(
     id: string,
     dto: UpdateFindingDto,
+    actorUserId?: string | null,
   ): Promise<Finding> {
     const finding = await this.findOne(id);
+
+    const previous = {
+      title: finding.title,
+      description: finding.description,
+    };
 
     if (dto.title !== undefined) {
       finding.title = dto.title;
@@ -360,15 +393,61 @@ export class FindingsService {
       finding.description = dto.description;
     }
 
-    return this.findingRepository.save(finding);
+    const saved = await this.findingRepository.save(finding);
+
+    const beforeValues: Record<string, unknown> = {};
+    const afterValues: Record<string, unknown> = {};
+
+    if (previous.title !== saved.title) {
+      beforeValues.title = previous.title;
+      afterValues.title = saved.title;
+    }
+
+    if (previous.description !== saved.description) {
+      beforeValues.description = previous.description;
+      afterValues.description = saved.description;
+    }
+
+    if (Object.keys(afterValues).length > 0) {
+      await this.audit.recordSafe({
+        module: AuditModule.EMONC,
+        action: AuditAction.UPDATED,
+        actorUserId: actorUserId ?? null,
+        entityType: 'FINDING',
+        entityId: id,
+        description: 'Finding updated',
+        beforeValues,
+        afterValues,
+      });
+    }
+
+    return saved;
   }
 
   // Mark finding as addressed.
-  async markAsAddressed(id: string): Promise<Finding> {
+  async markAsAddressed(
+    id: string,
+    actorUserId?: string | null,
+  ): Promise<Finding> {
     const finding = await this.findOne(id);
+
+    const previousStatus = finding.status;
 
     finding.status = FindingStatus.ADDRESSED;
 
-    return this.findingRepository.save(finding);
+    const saved = await this.findingRepository.save(finding);
+
+    await this.audit.recordSafe({
+      module: AuditModule.EMONC,
+      action: AuditAction.UPDATED,
+      actorUserId: actorUserId ?? null,
+      entityType: 'FINDING',
+      entityId: id,
+      description: 'Finding marked as addressed',
+      beforeValues: { status: previousStatus },
+      afterValues: { status: saved.status },
+    });
+
+    return saved;
   }
 }
