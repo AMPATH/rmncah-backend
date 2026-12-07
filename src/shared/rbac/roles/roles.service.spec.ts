@@ -8,7 +8,8 @@ import type { DataSource, Repository } from 'typeorm';
 
 import { Role } from './entities/role.entity.js';
 import { RolesService } from './roles.service.js';
-import { RbacAuditService } from '../audit/rbac-audit.service.js';
+import { AuditService } from '../../audit/audit.service.js';
+import { AuditModule } from '../../audit/enums/audit-module.enum.js';
 import { Permission } from '../permissions/entities/permission.entity.js';
 import { RolePermission } from '../role-permissions/entities/role-permission.entity.js';
 import { SystemModule } from '../enum/system-module.enum.js';
@@ -81,7 +82,7 @@ describe('RolesService', () => {
 
     service = new RolesService(
       mockDataSource as unknown as DataSource,
-      mockRbacAuditService as unknown as RbacAuditService,
+      mockRbacAuditService as unknown as AuditService,
       mockRoleRepository as unknown as Repository<Role>,
     );
 
@@ -242,6 +243,7 @@ describe('RolesService', () => {
       expect(mockRbacAuditService.record).toHaveBeenCalledWith(
         expect.objectContaining({
           actorUserId: 'admin-1',
+          module: AuditModule.RBAC,
           action: 'ROLE_CREATED',
           entityType: 'ROLE',
           entityId: 'role-1',
@@ -311,6 +313,7 @@ describe('RolesService', () => {
       expect(mockRbacAuditService.record).toHaveBeenCalledWith(
         expect.objectContaining({
           actorUserId: 'admin-1',
+          module: AuditModule.RBAC,
           action: 'ROLE_UPDATED',
           entityId: 'role-1',
           details: expect.objectContaining({
@@ -394,6 +397,7 @@ describe('RolesService', () => {
       expect(mockRbacAuditService.record).toHaveBeenCalledWith(
         expect.objectContaining({
           actorUserId: 'admin-1',
+          module: AuditModule.RBAC,
           action: 'ROLE_DEACTIVATED',
           entityId: 'role-1',
         }),
@@ -439,6 +443,7 @@ describe('RolesService', () => {
       expect(mockRbacAuditService.record).toHaveBeenCalledWith(
         expect.objectContaining({
           actorUserId: 'admin-1',
+          module: AuditModule.RBAC,
           action: 'ROLE_ACTIVATED',
           entityId: 'role-1',
         }),
