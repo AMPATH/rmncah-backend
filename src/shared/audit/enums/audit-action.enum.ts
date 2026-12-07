@@ -27,6 +27,8 @@ export const AuditAction = {
   CREATED: 'CREATED',
   UPDATED: 'UPDATED',
   DELETED: 'DELETED',
+  DEACTIVATED: 'DEACTIVATED',
+  RESTORED: 'RESTORED',
 
   // Workflow
   SUBMITTED: 'SUBMITTED',
