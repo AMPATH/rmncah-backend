@@ -56,7 +56,7 @@ export class InvitationsService {
     userId: string,
     invitedByUserId: string | null,
     logSend = true,
-  ): Promise<void> {
+  ): Promise<Invitation> {
     const user = await this.findUser(userId);
 
     if (user.status !== AccountStatus.PENDING) {
@@ -65,15 +65,38 @@ export class InvitationsService {
       );
     }
 
-    // Revoke any previous unaccepted invitations.
-    await this.invitationRepository
-      .createQueryBuilder()
-      .update(Invitation)
-      .set({ revokedAt: new Date() })
-      .where('userId = :userId', { userId })
-      .andWhere('acceptedAt IS NULL')
-      .andWhere('revokedAt IS NULL')
-      .execute();
+    // Revoke and audit previous outstanding invitations before issuing a replacement.
+    const supersededInvitations = await this.invitationRepository
+      .createQueryBuilder('invitation')
+      .where('invitation.userId = :userId', { userId })
+      .andWhere('invitation.acceptedAt IS NULL')
+      .andWhere('invitation.revokedAt IS NULL')
+      .getMany();
+
+    if (supersededInvitations.length > 0) {
+      const revokedAt = new Date();
+
+      await this.invitationRepository
+        .createQueryBuilder()
+        .update(Invitation)
+        .set({ revokedAt })
+        .where('userId = :userId', { userId })
+        .andWhere('acceptedAt IS NULL')
+        .andWhere('revokedAt IS NULL')
+        .execute();
+
+      for (const supersededInvitation of supersededInvitations) {
+        await this.audit.recordSafe({
+          module: AuditModule.INVITATIONS,
+          action: AuditAction.INVITATION_REVOKED,
+          actorUserId: invitedByUserId,
+          entityType: 'INVITATION',
+          entityId: supersededInvitation.id,
+          description: 'Outstanding invitation revoked because a replacement was issued',
+          metadata: { reason: 'REPLACED' },
+        });
+      }
+    }
 
     // Generate a secure random token.
     const token = randomBytes(32).toString('hex');
@@ -93,18 +116,6 @@ export class InvitationsService {
     });
 
     await this.invitationRepository.save(invitation);
-
-    if (logSend) {
-      await this.audit.recordSafe({
-        module: AuditModule.INVITATIONS,
-        action: AuditAction.INVITATION_SENT,
-        actorUserId: invitedByUserId,
-        entityType: 'INVITATION',
-        entityId: invitation.id,
-        description: 'Invitation sent',
-        afterValues: { userId },
-      });
-    }
 
     const frontendUrl = this.configService
       .getOrThrow<string>('FRONTEND_URL')
@@ -163,14 +174,29 @@ export class InvitationsService {
       await this.audit.recordSafe({
         module: AuditModule.INVITATIONS,
         action: AuditAction.INVITATION_REVOKED,
-        actorUserId: null,
+        actorUserId: invitedByUserId,
         entityType: 'INVITATION',
         entityId: invitation.id,
         description: 'Invitation automatically revoked after email delivery failure',
+        metadata: { reason: 'EMAIL_DELIVERY_FAILED' },
       });
 
       throw error;
     }
+
+    if (logSend) {
+      await this.audit.recordSafe({
+        module: AuditModule.INVITATIONS,
+        action: AuditAction.INVITATION_SENT,
+        actorUserId: invitedByUserId,
+        entityType: 'INVITATION',
+        entityId: invitation.id,
+        description: 'Invitation sent',
+        afterValues: { userId },
+      });
+    }
+
+    return invitation;
   }
 
   // Resend an invitation to an existing pending user.
@@ -183,15 +209,20 @@ export class InvitationsService {
       );
     }
 
-    await this.issueInvitation(userId, invitedByUserId, false);
+    const invitation = await this.issueInvitation(
+      userId,
+      invitedByUserId,
+      false,
+    );
 
     await this.audit.recordSafe({
       module: AuditModule.INVITATIONS,
       action: AuditAction.INVITATION_RESENT,
       actorUserId: invitedByUserId,
       entityType: 'INVITATION',
-      entityId: userId,
+      entityId: invitation.id,
       description: 'Invitation resent',
+      afterValues: { userId },
     });
 
     return {
