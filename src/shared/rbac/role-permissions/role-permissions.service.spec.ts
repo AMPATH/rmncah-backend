@@ -6,7 +6,8 @@ import { RolePermissionsService } from './role-permissions.service.js';
 import { RolePermission } from './entities/role-permission.entity.js';
 import { Role } from '../roles/entities/role.entity.js';
 import { Permission } from '../permissions/entities/permission.entity.js';
-import { RbacAuditService } from '../audit/rbac-audit.service.js';
+import { AuditService } from '../../audit/audit.service.js';
+import { AuditModule } from '../../audit/enums/audit-module.enum.js';
 import { SystemModule } from '../enum/system-module.enum.js';
 
 describe('RolePermissionsService', () => {
@@ -81,7 +82,7 @@ describe('RolePermissionsService', () => {
       rolePermissionRepository as unknown as Repository<RolePermission>,
       roleRepository as unknown as Repository<Role>,
       permissionRepository as unknown as Repository<Permission>,
-      audit as unknown as RbacAuditService,
+      audit as unknown as AuditService,
     );
   });
 
@@ -134,6 +135,7 @@ describe('RolePermissionsService', () => {
       expect(audit.record).toHaveBeenCalledWith(
         {
           actorUserId: 'admin-1',
+          module: AuditModule.RBAC,
           action: 'PERMISSIONS_GRANTED',
           entityType: 'ROLE',
           entityId: 'role-id',
@@ -247,6 +249,7 @@ describe('RolePermissionsService', () => {
       expect(audit.record).toHaveBeenCalledWith(
         {
           actorUserId: 'admin-1',
+          module: AuditModule.RBAC,
           action: 'PERMISSIONS_REVOKED',
           entityType: 'ROLE',
           entityId: 'role-id',
