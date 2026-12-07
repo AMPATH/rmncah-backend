@@ -33,6 +33,10 @@ import { CohortModuleAssignment } from '../cohorts/cohort-module-assignments/ent
 
 import { CohortMembershipStatus } from '../cohorts/enum/cohorts.enum.js';
 
+import { AuditService } from '../../shared/audit/audit.service.js';
+import { AuditAction } from '../../shared/audit/enums/audit-action.enum.js';
+import { AuditModule } from '../../shared/audit/enums/audit-module.enum.js';
+
 @Injectable()
 export class FeedbackService {
   constructor(
@@ -40,6 +44,8 @@ export class FeedbackService {
 
     @InjectRepository(Feedback)
     private readonly feedbackRepository: Repository<Feedback>,
+
+    private readonly audit: AuditService,
   ) {}
 
   // --------------------------------------------------
@@ -134,7 +140,19 @@ export class FeedbackService {
       status: FeedbackStatus.SUBMITTED,
     });
 
-    return this.feedbackRepository.save(feedback);
+    const saved = await this.feedbackRepository.save(feedback);
+
+    await this.audit.recordSafe({
+      module: AuditModule.EMONC,
+      action: AuditAction.CREATED,
+      actorUserId: userId,
+      entityType: 'FEEDBACK',
+      entityId: saved.id,
+      description: 'Feedback submitted',
+      afterValues: { cohortId: saved.cohortId, status: saved.status },
+    });
+
+    return saved;
   }
 
   // --------------------------------------------------
@@ -192,9 +210,24 @@ export class FeedbackService {
       dto.trainingModuleId ?? feedback.trainingModuleId,
     );
 
+    const beforeValues = { cohortId: feedback.cohortId, status: feedback.status };
+
     Object.assign(feedback, dto);
 
-    return this.feedbackRepository.save(feedback);
+    const saved = await this.feedbackRepository.save(feedback);
+
+    await this.audit.recordSafe({
+      module: AuditModule.EMONC,
+      action: AuditAction.UPDATED,
+      actorUserId: userId,
+      entityType: 'FEEDBACK',
+      entityId: feedbackId,
+      description: 'Feedback updated',
+      beforeValues,
+      afterValues: { cohortId: saved.cohortId, status: saved.status },
+    });
+
+    return saved;
   }
 
   // --------------------------------------------------
@@ -394,6 +427,8 @@ export class FeedbackService {
       );
     }
 
+    const previousStatus = feedback.status;
+
     feedback.status = dto.status;
     feedback.reviewedById = countyMentorId;
     feedback.reviewedAt = new Date();
@@ -402,7 +437,20 @@ export class FeedbackService {
       feedback.response = dto.response;
     }
 
-    return this.feedbackRepository.save(feedback);
+    const saved = await this.feedbackRepository.save(feedback);
+
+    await this.audit.recordSafe({
+      module: AuditModule.EMONC,
+      action: AuditAction.UPDATED,
+      actorUserId: countyMentorId,
+      entityType: 'FEEDBACK',
+      entityId: feedbackId,
+      description: 'Feedback reviewed',
+      beforeValues: { status: previousStatus },
+      afterValues: { status: saved.status, response: saved.response },
+    });
+
+    return saved;
   }
 
   // --------------------------------------------------
@@ -424,10 +472,25 @@ export class FeedbackService {
       );
     }
 
+    const previousStatus = feedback.status;
+
     feedback.status = FeedbackStatus.CLOSED;
     feedback.reviewedById = countyMentorId;
     feedback.reviewedAt = new Date();
 
-    return this.feedbackRepository.save(feedback);
+    const saved = await this.feedbackRepository.save(feedback);
+
+    await this.audit.recordSafe({
+      module: AuditModule.EMONC,
+      action: AuditAction.UPDATED,
+      actorUserId: countyMentorId,
+      entityType: 'FEEDBACK',
+      entityId: feedbackId,
+      description: 'Feedback closed',
+      beforeValues: { status: previousStatus },
+      afterValues: { status: saved.status },
+    });
+
+    return saved;
   }
 }
