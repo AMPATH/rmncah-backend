@@ -14,6 +14,10 @@ import { User } from '../users/entities/user.entity.js';
 
 import { Invitation } from './entities/invitation.entity.js';
 
+import { AuditService } from '../audit/audit.service.js';
+import { AuditAction } from '../audit/enums/audit-action.enum.js';
+import { AuditModule } from '../audit/enums/audit-module.enum.js';
+
 @Injectable()
 export class InvitationsService {
   private readonly invitationExpiryHours = 24;
@@ -26,6 +30,8 @@ export class InvitationsService {
     private readonly emailService: EmailService,
     private readonly configService: ConfigService,
     private readonly dataSource: DataSource,
+
+    private readonly audit: AuditService,
   ) {}
 
   private async findUser(userId: string): Promise<User> {
@@ -49,6 +55,7 @@ export class InvitationsService {
   async issueInvitation(
     userId: string,
     invitedByUserId: string | null,
+    logSend = true,
   ): Promise<void> {
     const user = await this.findUser(userId);
 
@@ -86,6 +93,18 @@ export class InvitationsService {
     });
 
     await this.invitationRepository.save(invitation);
+
+    if (logSend) {
+      await this.audit.recordSafe({
+        module: AuditModule.INVITATIONS,
+        action: AuditAction.INVITATION_SENT,
+        actorUserId: invitedByUserId,
+        entityType: 'INVITATION',
+        entityId: invitation.id,
+        description: 'Invitation sent',
+        afterValues: { userId },
+      });
+    }
 
     const frontendUrl = this.configService
       .getOrThrow<string>('FRONTEND_URL')
@@ -141,6 +160,15 @@ export class InvitationsService {
       invitation.revokedAt = new Date();
       await this.invitationRepository.save(invitation);
 
+      await this.audit.recordSafe({
+        module: AuditModule.INVITATIONS,
+        action: AuditAction.INVITATION_REVOKED,
+        actorUserId: null,
+        entityType: 'INVITATION',
+        entityId: invitation.id,
+        description: 'Invitation automatically revoked after email delivery failure',
+      });
+
       throw error;
     }
   }
@@ -155,7 +183,16 @@ export class InvitationsService {
       );
     }
 
-    await this.issueInvitation(userId, invitedByUserId);
+    await this.issueInvitation(userId, invitedByUserId, false);
+
+    await this.audit.recordSafe({
+      module: AuditModule.INVITATIONS,
+      action: AuditAction.INVITATION_RESENT,
+      actorUserId: invitedByUserId,
+      entityType: 'INVITATION',
+      entityId: userId,
+      description: 'Invitation resent',
+    });
 
     return {
       message: 'Invitation email sent successfully',
@@ -163,7 +200,10 @@ export class InvitationsService {
   }
 
   // Revoke an outstanding invitation.
-  async revokeInvitation(invitationId: string): Promise<void> {
+  async revokeInvitation(
+    invitationId: string,
+    actorUserId?: string | null,
+  ): Promise<void> {
     const invitation = await this.invitationRepository.findOne({
       where: { id: invitationId },
     });
@@ -183,6 +223,15 @@ export class InvitationsService {
     invitation.revokedAt = new Date();
 
     await this.invitationRepository.save(invitation);
+
+    await this.audit.recordSafe({
+      module: AuditModule.INVITATIONS,
+      action: AuditAction.INVITATION_REVOKED,
+      actorUserId: actorUserId ?? null,
+      entityType: 'INVITATION',
+      entityId: invitation.id,
+      description: 'Invitation revoked',
+    });
   }
 
   // Accept an invitation and activate the associated user account atomically.
@@ -232,6 +281,18 @@ export class InvitationsService {
       await invitationRepository.update(invitation.id, {
         acceptedAt: now,
       });
+
+      await this.audit.record(
+        {
+          module: AuditModule.INVITATIONS,
+          action: AuditAction.INVITATION_ACCEPTED,
+          actorUserId: user.id,
+          entityType: 'INVITATION',
+          entityId: invitation.id,
+          description: 'Invitation accepted',
+        },
+        manager,
+      );
     });
   }
 
