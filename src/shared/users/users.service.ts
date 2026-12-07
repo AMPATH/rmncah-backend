@@ -36,6 +36,11 @@ import { CreateEmoncMentorMenteeDto } from './dto/create-emonc-mentor-mentee.dto
 import { InvitationsService } from '../invitations/invitations.service.js';
 import { SessionsService } from '../../auth/sessions/sessions.service.js';
 
+import { AuditService } from '../audit/audit.service.js';
+import type { AuditEntry } from '../audit/audit.types.js';
+import { AuditAction } from '../audit/enums/audit-action.enum.js';
+import { AuditModule } from '../audit/enums/audit-module.enum.js';
+
 @Injectable()
 export class UsersService {
   constructor(
@@ -48,6 +53,8 @@ export class UsersService {
 
     private readonly userOrganizationAssignmentsService: UserOrganizationAssignmentsService,
     private readonly userRoleAssignmentsService: UserRoleAssignmentsService,
+
+    private readonly audit: AuditService,
   ) {}
 
   // Create a new user account.
@@ -99,6 +106,23 @@ export class UsersService {
 
     // Save using the transaction-aware repository.
     const user = await repository.save(newUser);
+
+    const createdEntry: AuditEntry = {
+      module: AuditModule.USERS,
+      action: AuditAction.CREATED,
+      actorUserId: createdBy ?? null,
+      entityType: 'USER',
+      entityId: user.id,
+      description: 'User account created',
+      afterValues: { email: user.email, status: user.status },
+    };
+
+    // Inside a caller's transaction the audit row commits with the user.
+    if (manager) {
+      await this.audit.record(createdEntry, manager);
+    } else {
+      await this.audit.recordSafe(createdEntry);
+    }
 
     // Invitations are issued only outside an existing transaction.
     if (!manager && sendInvitation) {
@@ -371,6 +395,7 @@ export class UsersService {
     updateData: UpdateUserDto & {
       status?: AccountStatus;
     },
+    actorUserId?: string | null,
   ): Promise<User> {
     const user = await this.findOne(id);
 
@@ -388,9 +413,50 @@ export class UsersService {
       updateData.email = email;
     }
 
+    // Never write credential fields to the audit trail.
+    const sensitiveFields = new Set(['passwordHash', 'password']);
+    const changedFields = Object.keys(updateData).filter(
+      (key) => !sensitiveFields.has(key),
+    );
+
+    const current = user as unknown as Record<string, unknown>;
+    const previousValues: Record<string, unknown> = {};
+
+    for (const key of changedFields) {
+      previousValues[key] = current[key] ?? null;
+    }
+
     Object.assign(user, updateData);
 
-    return this.userRepository.save(user);
+    const saved = await this.userRepository.save(user);
+
+    const savedValues = saved as unknown as Record<string, unknown>;
+    const beforeValues: Record<string, unknown> = {};
+    const afterValues: Record<string, unknown> = {};
+
+    for (const key of changedFields) {
+      const next = savedValues[key] ?? null;
+
+      if (JSON.stringify(previousValues[key]) !== JSON.stringify(next)) {
+        beforeValues[key] = previousValues[key];
+        afterValues[key] = next;
+      }
+    }
+
+    if (Object.keys(afterValues).length > 0) {
+      await this.audit.recordSafe({
+        module: AuditModule.USERS,
+        action: AuditAction.UPDATED,
+        actorUserId: actorUserId ?? null,
+        entityType: 'USER',
+        entityId: id,
+        description: 'User account updated',
+        beforeValues,
+        afterValues,
+      });
+    }
+
+    return saved;
   }
 
   // Delete user.
@@ -464,6 +530,20 @@ export class UsersService {
 
       // Set deletedAt using TypeORM's soft-delete mechanism.
       await userRepository.softDelete(id);
+
+      await this.audit.record(
+        {
+          module: AuditModule.USERS,
+          action: AuditAction.DEACTIVATED,
+          actorUserId: deletedBy,
+          entityType: 'USER',
+          entityId: id,
+          description: 'User account deactivated',
+          beforeValues: { status: user.statusBeforeDeletion },
+          afterValues: { status: AccountStatus.DEACTIVATED },
+        },
+        manager,
+      );
     });
   }
 
