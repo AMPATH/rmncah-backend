@@ -28,6 +28,10 @@ import { QuestionType } from './enums/question-type.enum.js';
 import { AttemptStatus } from './enums/attempt-status.enum.js';
 import { SubmitAssessmentDto } from './dto/submit-assessment-question.dto.js';
 
+import { AuditService } from '../../../shared/audit/audit.service.js';
+import { AuditAction } from '../../../shared/audit/enums/audit-action.enum.js';
+import { AuditModule } from '../../../shared/audit/enums/audit-module.enum.js';
+
 @Injectable()
 export class AssessmentsService {
   constructor(
@@ -52,6 +56,8 @@ export class AssessmentsService {
 
     @InjectRepository(ModuleSection)
     private readonly sectionRepository: Repository<ModuleSection>,
+
+    private readonly audit: AuditService,
   ) {}
 
   // --------------------------------------------------
@@ -473,6 +479,20 @@ export class AssessmentsService {
     const savedAttempt =
       await this.attemptRepository.save(attempt);
 
+    await this.audit.recordSafe({
+      module: AuditModule.EMONC,
+      action: AuditAction.CREATED,
+      actorUserId: menteeId,
+      entityType: 'ASSESSMENT_ATTEMPT',
+      entityId: savedAttempt.id,
+      description: 'Assessment attempt started',
+      afterValues: {
+        assessmentId,
+        attemptNumber: savedAttempt.attemptNumber,
+        status: savedAttempt.status,
+      },
+    });
+
     return {
       attempt: savedAttempt,
       assessment: {
@@ -607,6 +627,27 @@ export class AssessmentsService {
 
       const savedAttempt =
         await attemptRepository.save(attempt);
+
+      // Commits or rolls back together with the submission.
+      await this.audit.record(
+        {
+          module: AuditModule.EMONC,
+          action: AuditAction.SUBMITTED,
+          actorUserId: menteeId,
+          entityType: 'ASSESSMENT_ATTEMPT',
+          entityId: savedAttempt.id,
+          description: 'Assessment attempt submitted',
+          beforeValues: { status: AttemptStatus.IN_PROGRESS },
+          afterValues: {
+            assessmentId: savedAttempt.assessmentId,
+            attemptNumber: savedAttempt.attemptNumber,
+            score: savedAttempt.score,
+            passMark: savedAttempt.passMark,
+            status: savedAttempt.status,
+          },
+        },
+        manager,
+      );
 
       // Update learning progress only after a passing attempt.
       // This handles both section quizzes and final examinations.
