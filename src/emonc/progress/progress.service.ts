@@ -45,6 +45,10 @@ import { ProgressStatus } from './enums/progress-status.enum.js';
 import { SectionProgressStatus } from './enums/section-progress-status.enum.js';
 import { LearningMaterialProgressStatus } from './enums/learning-progress-status.enum.js';
 
+import { AuditService } from '../../shared/audit/audit.service.js';
+import { AuditAction } from '../../shared/audit/enums/audit-action.enum.js';
+import { AuditModule } from '../../shared/audit/enums/audit-module.enum.js';
+
 @Injectable()
 export class ProgressService {
   constructor(
@@ -58,6 +62,8 @@ export class ProgressService {
 
     @InjectRepository(LearningMaterialProgress)
     private readonly materialProgressRepository: Repository<LearningMaterialProgress>,
+
+    private readonly audit: AuditService,
   ) {}
 
   /**
@@ -290,6 +296,8 @@ export class ProgressService {
         );
       }
 
+      const previousMaterialStatus = materialProgress.status;
+
       if (
         lastPositionSeconds !== undefined &&
         (!Number.isFinite(lastPositionSeconds) ||
@@ -379,6 +387,62 @@ export class ProgressService {
       }
 
       await materialProgressRepository.save(materialProgress);
+
+      if (
+        previousMaterialStatus ===
+        LearningMaterialProgressStatus.NOT_STARTED
+      ) {
+        await this.audit.record(
+          {
+            module: AuditModule.EMONC,
+            action: AuditAction.STARTED,
+            actorUserId: menteeId,
+            entityType: 'LEARNING_MATERIAL_PROGRESS',
+            entityId: materialProgress.id,
+            description: 'Mentee started a learning material.',
+            afterValues: {
+              status: materialProgress.status,
+            },
+            metadata: {
+              progressId: progress.id,
+              learningMaterialId: material.id,
+              materialType: material.type,
+            },
+          },
+          manager,
+        );
+      }
+
+      if (
+        previousMaterialStatus !==
+          LearningMaterialProgressStatus.COMPLETED &&
+        materialProgress.status ===
+          LearningMaterialProgressStatus.COMPLETED
+      ) {
+        await this.audit.record(
+          {
+            module: AuditModule.EMONC,
+            action: AuditAction.COMPLETED,
+            actorUserId: menteeId,
+            entityType: 'LEARNING_MATERIAL_PROGRESS',
+            entityId: materialProgress.id,
+            description: 'Mentee completed a learning material.',
+            beforeValues: {
+              status: previousMaterialStatus,
+            },
+            afterValues: {
+              status: materialProgress.status,
+              watchedPercentage: materialProgress.watchedPercentage,
+            },
+            metadata: {
+              progressId: progress.id,
+              learningMaterialId: material.id,
+              materialType: material.type,
+            },
+          },
+          manager,
+        );
+      }
 
       await this.evaluateSectionCompletion(
         manager,
@@ -499,6 +563,8 @@ export class ProgressService {
       quizPassed = !!passedAttempt;
     }
 
+    const previousSectionStatus = sectionProgress.status;
+
     const isComplete =
       allRequiredMaterialsCompleted && quizPassed;
 
@@ -516,9 +582,38 @@ export class ProgressService {
       sectionProgress.startedAt = new Date();
     }
 
-    return manager
+    const savedSectionProgress = await manager
       .getRepository(SectionProgress)
       .save(sectionProgress);
+
+    if (
+      previousSectionStatus !== SectionProgressStatus.COMPLETED &&
+      savedSectionProgress.status === SectionProgressStatus.COMPLETED
+    ) {
+      await this.audit.record(
+        {
+          module: AuditModule.EMONC,
+          action: AuditAction.COMPLETED,
+          actorUserId: progress.menteeId,
+          entityType: 'SECTION_PROGRESS',
+          entityId: savedSectionProgress.id,
+          description: 'Mentee completed a training module section.',
+          beforeValues: {
+            status: previousSectionStatus,
+          },
+          afterValues: {
+            status: savedSectionProgress.status,
+          },
+          metadata: {
+            progressId: progress.id,
+            moduleSectionId: savedSectionProgress.moduleSectionId,
+          },
+        },
+        manager,
+      );
+    }
+
+    return savedSectionProgress;
   }
 
   /**
@@ -546,6 +641,11 @@ export class ProgressService {
       manager.getRepository(AssessmentAttempt);
 
     const progressRepository = manager.getRepository(Progress);
+
+    const previousProgressStatus = progress.status;
+    const previousProgressPercentage = Number(
+      progress.progressPercentage,
+    );
 
     const assignment = await assignmentRepository.findOne({
       where: {
@@ -671,7 +771,37 @@ export class ProgressService {
           : ProgressStatus.NOT_STARTED;
     }
 
-    return progressRepository.save(progress);
+    const savedProgress = await progressRepository.save(progress);
+
+    if (
+      previousProgressStatus !== ProgressStatus.COMPLETED &&
+      savedProgress.status === ProgressStatus.COMPLETED
+    ) {
+      await this.audit.record(
+        {
+          module: AuditModule.EMONC,
+          action: AuditAction.COMPLETED,
+          actorUserId: savedProgress.menteeId,
+          entityType: 'TRAINING_MODULE_PROGRESS',
+          entityId: savedProgress.id,
+          description: 'Mentee completed a training module.',
+          beforeValues: {
+            status: previousProgressStatus,
+            progressPercentage: previousProgressPercentage,
+          },
+          afterValues: {
+            status: savedProgress.status,
+            progressPercentage: savedProgress.progressPercentage,
+          },
+          metadata: {
+            assignmentId: savedProgress.assignmentId,
+          },
+        },
+        manager,
+      );
+    }
+
+    return savedProgress;
   }
 
   /**
