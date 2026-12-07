@@ -36,6 +36,10 @@ import { UsersService } from '../../shared/users/users.service.js';
 
 import { InvitationsService } from '../../shared/invitations/invitations.service.js';
 
+import { AuditService } from '../../shared/audit/audit.service.js';
+import { AuditAction } from '../../shared/audit/enums/audit-action.enum.js';
+import { AuditModule } from '../../shared/audit/enums/audit-module.enum.js';
+
 @Injectable()
 export class MenteesService {
   constructor(
@@ -47,6 +51,8 @@ export class MenteesService {
     private readonly invitationsService: InvitationsService,
 
     private readonly dataSource: DataSource,
+
+    private readonly audit: AuditService,
   ) {}
 
   /**
@@ -218,6 +224,22 @@ export class MenteesService {
       await manager
         .getRepository(UserRoleAssignment)
         .save(roleAssignment);
+
+      await this.audit.record(
+        {
+          module: AuditModule.EMONC,
+          action: AuditAction.CREATED,
+          actorUserId: createdBy,
+          entityType: 'MENTEE',
+          entityId: mentee.id,
+          description: 'EMONC mentee account created',
+          afterValues: {
+            facilityId: facility.id,
+            roleId: menteeRole.id,
+          },
+        },
+        manager,
+      );
 
       return {
         mentee,
