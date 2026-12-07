@@ -26,10 +26,6 @@ import { PaginatedAuditLogsResponseDto } from './dto/audit-response.dto.js';
 
 const ENTITY_TYPE_PATTERN = /^[A-Z][A-Z0-9_]{0,49}$/;
 
-/**
- * Served on /audit. The legacy /rbac-audit prefix is kept so existing
- * clients keep working (recent and entity/:type/:id behave as before).
- */
 @Controller(['audit', 'rbac-audit'])
 @ApiTags('Audit')
 @ApiBearerAuth()
