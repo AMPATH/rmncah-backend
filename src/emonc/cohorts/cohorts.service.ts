@@ -29,6 +29,10 @@ import { AccountStatus } from '../../shared/users/enum/users.enum.js';
 import { SystemModule } from '../../shared/rbac/enum/system-module.enum.js';
 import { UserRoleAssignment } from '../../shared/rbac/user-role-assignments/entities/user-role-assignment.entity.js';
 
+import { AuditService } from '../../shared/audit/audit.service.js';
+import { AuditAction } from '../../shared/audit/enums/audit-action.enum.js';
+import { AuditModule } from '../../shared/audit/enums/audit-module.enum.js';
+
 @Injectable()
 export class CohortsService {
   private readonly logger = new Logger(CohortsService.name);
@@ -49,6 +53,8 @@ export class CohortsService {
     private readonly dataSource: DataSource,
 
     private readonly emailService: EmailService,
+
+    private readonly audit: AuditService,
   ) {}
 
   // CONFIRM THE COHORT BELONGS TO THE MENTOR
@@ -116,7 +122,24 @@ export class CohortsService {
       status: CohortStatus.DRAFT,
     });
 
-    return this.cohortRepository.save(cohort);
+    const saved = await this.cohortRepository.save(cohort);
+
+    await this.audit.recordSafe({
+      module: AuditModule.EMONC,
+      action: AuditAction.CREATED,
+      actorUserId: dto.mentorId,
+      entityType: 'COHORT',
+      entityId: saved.id,
+      description: 'Cohort created',
+      afterValues: {
+        name: saved.name,
+        facilityId: saved.facilityId,
+        mentorId: saved.mentorId,
+        status: saved.status,
+      },
+    });
+
+    return saved;
   }
 
   // GET ALL COHORTS
@@ -158,8 +181,18 @@ export class CohortsService {
   async update(
     id: string,
     dto: UpdateCohortDto,
+    actorUserId?: string | null,
   ): Promise<Cohort> {
     const cohort = await this.findOne(id);
+
+    const previous: Record<string, unknown> = {
+      name: cohort.name,
+      description: cohort.description,
+      facilityId: cohort.facilityId,
+      mentorId: cohort.mentorId,
+      startDate: cohort.startDate,
+      endDate: cohort.endDate,
+    };
 
     if (dto.facilityId && dto.facilityId !== cohort.facilityId) {
       const facility = await this.facilityRepository.findOne({
@@ -214,13 +247,42 @@ export class CohortsService {
       cohort.description = dto.description;
     }
 
-    return this.cohortRepository.save(cohort);
+    const saved = await this.cohortRepository.save(cohort);
+
+    const current = saved as unknown as Record<string, unknown>;
+    const beforeValues: Record<string, unknown> = {};
+    const afterValues: Record<string, unknown> = {};
+
+    for (const key of Object.keys(previous)) {
+      const next = current[key] ?? null;
+
+      if (JSON.stringify(previous[key] ?? null) !== JSON.stringify(next)) {
+        beforeValues[key] = previous[key] ?? null;
+        afterValues[key] = next;
+      }
+    }
+
+    if (Object.keys(afterValues).length > 0) {
+      await this.audit.recordSafe({
+        module: AuditModule.EMONC,
+        action: AuditAction.UPDATED,
+        actorUserId: actorUserId ?? null,
+        entityType: 'COHORT',
+        entityId: id,
+        description: 'Cohort updated',
+        beforeValues,
+        afterValues,
+      });
+    }
+
+    return saved;
   }
 
   // UPDATE COHORT STATUS
   async updateStatus(
     id: string,
     newStatus: CohortStatus,
+    actorUserId?: string | null,
   ): Promise<Cohort> {
     const cohort = await this.findOne(id);
 
@@ -259,9 +321,24 @@ export class CohortsService {
       );
     }
 
+    const previousStatus = cohort.status;
+
     cohort.status = newStatus;
 
-    return this.cohortRepository.save(cohort);
+    const saved = await this.cohortRepository.save(cohort);
+
+    await this.audit.recordSafe({
+      module: AuditModule.EMONC,
+      action: AuditAction.UPDATED,
+      actorUserId: actorUserId ?? null,
+      entityType: 'COHORT',
+      entityId: id,
+      description: 'Cohort status changed',
+      beforeValues: { status: previousStatus },
+      afterValues: { status: saved.status },
+    });
+
+    return saved;
   }
 
   // ADD MENTEE TO COHORT
@@ -505,6 +582,7 @@ export class CohortsService {
   async removeMentee(
     cohortId: string,
     menteeId: string,
+    actorUserId?: string | null,
   ): Promise<CohortMentee> {
     const membership = await this.cohortMenteeRepository.findOne({
       where: [
@@ -527,10 +605,25 @@ export class CohortsService {
       );
     }
 
+    const previousStatus = membership.status;
+
     membership.status = CohortMembershipStatus.REMOVED;
     membership.removedAt = new Date();
 
-    return this.cohortMenteeRepository.save(membership);
+    const saved = await this.cohortMenteeRepository.save(membership);
+
+    await this.audit.recordSafe({
+      module: AuditModule.EMONC,
+      action: AuditAction.UPDATED,
+      actorUserId: actorUserId ?? null,
+      entityType: 'COHORT_MENTEE',
+      entityId: saved.id,
+      description: 'Mentee removed from cohort',
+      beforeValues: { status: previousStatus },
+      afterValues: { cohortId, menteeId, status: saved.status },
+    });
+
+    return saved;
   }
   //cohort completion
 }
