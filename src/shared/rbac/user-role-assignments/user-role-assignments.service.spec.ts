@@ -14,7 +14,7 @@ import { OrganizationLevel } from '../../user-organization-assignments/enum/orga
 
 import { Role } from '../roles/entities/role.entity.js';
 import { Facility } from '../../../facilities/entities/facility.entity.js';
-import { RbacAuditService } from '../audit/rbac-audit.service.js';
+import { AuditService } from '../../audit/audit.service.js';
 import { SystemModule } from '../enum/system-module.enum.js';
 import { RoleScopeType } from '../enum/role-scope-type.enum.js';
 
@@ -127,7 +127,7 @@ describe('UserRoleAssignmentsService', () => {
           useValue: { findOne: vi.fn(), find: vi.fn() },
         },
         {
-          provide: RbacAuditService,
+          provide: AuditService,
           useValue: { record: vi.fn() },
         },
         {
