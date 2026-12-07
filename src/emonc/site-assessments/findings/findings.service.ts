@@ -219,21 +219,42 @@ export class FindingsService {
 
     // Replace only automatic findings for this section.
     // Manual findings are preserved.
-    return this.dataSource.transaction(async (manager) => {
+    const result = await this.dataSource.transaction(async (manager) => {
       const repository = manager.getRepository(Finding);
 
-      await repository.delete({
+      const deleted = await repository.delete({
         facilityAssessmentId,
         sectionId,
         source: FindingSource.AUTOMATIC,
       });
 
-      if (automaticFindings.length === 0) {
-        return [];
-      }
+      const saved =
+        automaticFindings.length === 0
+          ? []
+          : await repository.save(automaticFindings);
 
-      return repository.save(automaticFindings);
+      return { saved, previousCount: deleted.affected ?? 0 };
     });
+
+    // This runs on every response save, so log only when the count changes.
+    if (result.previousCount !== result.saved.length) {
+      await this.audit.recordSafe({
+        module: AuditModule.EMONC,
+        action: AuditAction.UPDATED,
+        actorUserId: null,
+        entityType: 'FINDING_SET',
+        entityId: sectionId,
+        description: 'Automatic findings regenerated',
+        beforeValues: { automaticFindings: result.previousCount },
+        afterValues: {
+          facilityAssessmentId,
+          sectionId,
+          automaticFindings: result.saved.length,
+        },
+      });
+    }
+
+    return result.saved;
   }
 
   // Create a manual finding.
