@@ -413,37 +413,37 @@ export class UsersService {
       updateData.email = email;
     }
 
-    // Never write credential fields to the audit trail.
-    const sensitiveFields = new Set(['passwordHash', 'password']);
     const changedFields = Object.keys(updateData).filter(
-      (key) => !sensitiveFields.has(key),
+      (key) => !['passwordHash', 'password'].includes(key),
     );
 
-    const current = user as unknown as Record<string, unknown>;
+    const currentValues = user as unknown as Record<string, unknown>;
     const previousValues: Record<string, unknown> = {};
 
     for (const key of changedFields) {
-      previousValues[key] = current[key] ?? null;
+      previousValues[key] = currentValues[key] ?? null;
     }
+
+    const previousStatus = user.status;
 
     Object.assign(user, updateData);
 
     const saved = await this.userRepository.save(user);
-
     const savedValues = saved as unknown as Record<string, unknown>;
-    const beforeValues: Record<string, unknown> = {};
-    const afterValues: Record<string, unknown> = {};
 
-    for (const key of changedFields) {
-      const next = savedValues[key] ?? null;
+    const actualChangedFields = changedFields.filter(
+      (key) =>
+        JSON.stringify(previousValues[key]) !==
+        JSON.stringify(savedValues[key] ?? null),
+    );
 
-      if (JSON.stringify(previousValues[key]) !== JSON.stringify(next)) {
-        beforeValues[key] = previousValues[key];
-        afterValues[key] = next;
-      }
-    }
+    // Keep profile values out of the audit trail. Account status transitions
+    // are safe and useful to retain as explicit before/after values.
+    const statusChanged =
+      actualChangedFields.includes('status') &&
+      previousStatus !== saved.status;
 
-    if (Object.keys(afterValues).length > 0) {
+    if (actualChangedFields.length > 0) {
       await this.audit.recordSafe({
         module: AuditModule.USERS,
         action: AuditAction.UPDATED,
@@ -451,8 +451,15 @@ export class UsersService {
         entityType: 'USER',
         entityId: id,
         description: 'User account updated',
-        beforeValues,
-        afterValues,
+        ...(statusChanged
+          ? {
+              beforeValues: { status: previousStatus },
+              afterValues: { status: saved.status },
+            }
+          : {}),
+        metadata: {
+          changedFields: actualChangedFields,
+        },
       });
     }
 
