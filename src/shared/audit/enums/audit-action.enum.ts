@@ -27,6 +27,8 @@ export const AuditAction = {
   RESTORED: 'RESTORED',
 
   // Workflow
+  STARTED: 'STARTED',
+  COMPLETED: 'COMPLETED',
   SUBMITTED: 'SUBMITTED',
   APPROVED: 'APPROVED',
   REJECTED: 'REJECTED',
