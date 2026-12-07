@@ -13,6 +13,7 @@ import {
   UseGuards,
   UseInterceptors,
   BadRequestException,
+  Req,
 } from '@nestjs/common';
 
 import { FileInterceptor } from '@nestjs/platform-express';
@@ -87,9 +88,10 @@ export class ContentLibraryController {
   @UseInterceptors(contentLibraryUpload())
   create(
     @Body() dto: CreateContentLibraryDto,
+    @Req() req: { user?: { id?: string; userId?: string } },
     @UploadedFile() file?: Express.Multer.File,
   ) {
-    return this.contentLibraryService.create(dto, file);
+    return this.contentLibraryService.create(dto, file, req.user?.id ?? req.user?.userId ?? null);
   }
 
   // Retrieve all resources with pagination and filters
@@ -110,20 +112,27 @@ export class ContentLibraryController {
   update(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateContentLibraryDto,
+    @Req() req: { user?: { id?: string; userId?: string } },
     @UploadedFile() file?: Express.Multer.File,
   ) {
-    return this.contentLibraryService.update(id, dto, file);
+    return this.contentLibraryService.update(id, dto, file, req.user?.id ?? req.user?.userId ?? null);
   }
 
   // Deactivate a resource
   @Patch(':id/deactivate')
-  deactivate(@Param('id', ParseUUIDPipe) id: string) {
-    return this.contentLibraryService.deactivate(id);
+  deactivate(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Req() req: { user?: { id?: string; userId?: string } },
+  ) {
+    return this.contentLibraryService.deactivate(id, req.user?.id ?? req.user?.userId ?? null);
   }
 
   // Delete a resource
   @Delete(':id')
-  remove(@Param('id', ParseUUIDPipe) id: string) {
-    return this.contentLibraryService.remove(id);
+  remove(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Req() req: { user?: { id?: string; userId?: string } },
+  ) {
+    return this.contentLibraryService.remove(id, req.user?.id ?? req.user?.userId ?? null);
   }
 }

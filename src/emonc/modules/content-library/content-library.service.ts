@@ -16,16 +16,23 @@ import { ContentLibraryQueryDto } from './dto/content-library-query.dto.js';
 
 import { LearningMaterialType } from '../learning-materials/enums/learning-material-type.enum.js';
 
+import { AuditService } from '../../../shared/audit/audit.service.js';
+import { AuditAction } from '../../../shared/audit/enums/audit-action.enum.js';
+import { AuditModule } from '../../../shared/audit/enums/audit-module.enum.js';
+
 @Injectable()
 export class ContentLibraryService {
   constructor(
     @InjectRepository(ContentLibrary)
     private readonly contentLibraryRepository: Repository<ContentLibrary>,
+
+    private readonly audit: AuditService,
   ) {}
 
   async create(
     createContentLibraryDto: CreateContentLibraryDto,
     file?: Express.Multer.File,
+    actorUserId?: string | null,
   ): Promise<ContentLibrary> {
     const { type, externalUrl } = createContentLibraryDto;
 
@@ -48,7 +55,19 @@ export class ContentLibraryService {
           : null,
     });
 
-    return this.contentLibraryRepository.save(content);
+    const saved = await this.contentLibraryRepository.save(content);
+
+    await this.audit.recordSafe({
+      module: AuditModule.EMONC,
+      action: AuditAction.CREATED,
+      actorUserId: actorUserId ?? null,
+      entityType: 'CONTENT_LIBRARY_RESOURCE',
+      entityId: saved.id,
+      description: 'Content library resource created',
+      metadata: { type: saved.type, hasUploadedFile: Boolean(file) },
+    });
+
+    return saved;
   }
 
   async findAll(query: ContentLibraryQueryDto) {
@@ -108,6 +127,7 @@ export class ContentLibraryService {
     id: string,
     updateContentLibraryDto: UpdateContentLibraryDto,
     file?: Express.Multer.File,
+    actorUserId?: string | null,
   ): Promise<ContentLibrary> {
     const content = await this.findOne(id);
 
@@ -125,6 +145,14 @@ export class ContentLibraryService {
       updatedExternalUrl,
       !file && !content.fileUrl,
     );
+
+    const changedKeys = Object.keys(updateContentLibraryDto);
+    const current = content as unknown as Record<string, unknown>;
+    const previousValues: Record<string, unknown> = {};
+
+    for (const key of changedKeys) {
+      previousValues[key] = current[key] ?? null;
+    }
 
     Object.assign(content, updateContentLibraryDto);
 
@@ -147,21 +175,81 @@ export class ContentLibraryService {
       content.externalUrl = null;
     }
 
-    return this.contentLibraryRepository.save(content);
+    const saved = await this.contentLibraryRepository.save(content);
+
+    const savedValues = saved as unknown as Record<string, unknown>;
+    const beforeValues: Record<string, unknown> = {};
+    const afterValues: Record<string, unknown> = {};
+
+    for (const key of changedKeys) {
+      const next = savedValues[key] ?? null;
+
+      if (JSON.stringify(previousValues[key]) !== JSON.stringify(next)) {
+        beforeValues[key] = previousValues[key];
+        afterValues[key] = next;
+      }
+    }
+
+    if (Object.keys(afterValues).length > 0 || file) {
+      await this.audit.recordSafe({
+        module: AuditModule.EMONC,
+        action: AuditAction.UPDATED,
+        actorUserId: actorUserId ?? null,
+        entityType: 'CONTENT_LIBRARY_RESOURCE',
+        entityId: id,
+        description: 'Content library resource updated',
+        beforeValues,
+        afterValues,
+        metadata: { fileReplaced: Boolean(file) },
+      });
+    }
+
+    return saved;
   }
 
-  async deactivate(id: string): Promise<ContentLibrary> {
+  async deactivate(
+    id: string,
+    actorUserId?: string | null,
+  ): Promise<ContentLibrary> {
     const content = await this.findOne(id);
 
     content.isActive = false;
 
-    return this.contentLibraryRepository.save(content);
+    const saved = await this.contentLibraryRepository.save(content);
+
+    await this.audit.recordSafe({
+      module: AuditModule.EMONC,
+      action: AuditAction.DEACTIVATED,
+      actorUserId: actorUserId ?? null,
+      entityType: 'CONTENT_LIBRARY_RESOURCE',
+      entityId: id,
+      description: 'Content library resource deactivated',
+      beforeValues: { isActive: true },
+      afterValues: { isActive: false },
+    });
+
+    return saved;
   }
 
-  async remove(id: string): Promise<{ message: string }> {
+  async remove(
+    id: string,
+    actorUserId?: string | null,
+  ): Promise<{ message: string }> {
     const content = await this.findOne(id);
 
+    const removedType = content.type;
+
     await this.contentLibraryRepository.remove(content);
+
+    await this.audit.recordSafe({
+      module: AuditModule.EMONC,
+      action: AuditAction.DELETED,
+      actorUserId: actorUserId ?? null,
+      entityType: 'CONTENT_LIBRARY_RESOURCE',
+      entityId: id,
+      description: 'Content library resource deleted',
+      metadata: { type: removedType },
+    });
 
     return {
       message: 'Content library resource deleted successfully',
