@@ -6,6 +6,7 @@ import {
   Param,
   ParseUUIDPipe,
   Post,
+  Req,
 } from '@nestjs/common';
 
 import { FacilityAssessmentsService } from './facility-assessments.service.js';
@@ -20,8 +21,12 @@ export class FacilityAssessmentsController {
   @Post()
   createDraft(
     @Body('facilityId', ParseUUIDPipe) facilityId: string,
+    @Req() req: any,
   ) {
-    return this.facilityAssessmentsService.createDraft(facilityId);
+    return this.facilityAssessmentsService.createDraft(
+      facilityId,
+      req.user?.id ?? req.user?.userId ?? null,
+    );
   }
 
   // Retrieve an assessment by ID
@@ -44,7 +49,11 @@ export class FacilityAssessmentsController {
   @Post(':id/submit')
   submitAssessment(
     @Param('id', ParseUUIDPipe) id: string,
+    @Req() req: any,
   ) {
-    return this.facilityAssessmentsService.submitAssessment(id);
+    return this.facilityAssessmentsService.submitAssessment(
+      id,
+      req.user?.id ?? req.user?.userId ?? null,
+    );
   }
 }
