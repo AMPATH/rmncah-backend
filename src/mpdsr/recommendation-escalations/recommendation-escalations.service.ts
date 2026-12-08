@@ -40,6 +40,10 @@ import {
   RecommendationEscalationType,
 } from './enums/recommendation-escalation.enum.js';
 
+import { AuditService } from '../../shared/audit/audit.service.js';
+import { AuditAction } from '../../shared/audit/enums/audit-action.enum.js';
+import { AuditModule } from '../../shared/audit/enums/audit-module.enum.js';
+
 const COORDINATOR_ROLE = 'PCN_COORDINATOR';
 const DEFAULT_ACCEPTANCE_DAYS = 3;
 const DUE_REMINDER_DAYS = 7;
@@ -67,6 +71,8 @@ export class RecommendationEscalationsService {
 
     private readonly recipients: NotificationRecipientsService,
     private readonly notifications: NotificationsService,
+
+    private readonly audit: AuditService,
   ) {}
 
   // COMPLETION SUBMISSION NOTIFICATIONS
@@ -455,7 +461,24 @@ export class RecommendationEscalationsService {
       { status: RecommendationAssignmentStatus.ESCALATED },
     );
 
-    if ((result.affected ?? 0) > 0) return true;
+    if ((result.affected ?? 0) > 0) {
+      await this.audit.recordSafe({
+        module: AuditModule.MPDSR,
+        action: AuditAction.ESCALATED,
+        actorUserId: null,
+        entityType: 'RECOMMENDATION_ASSIGNMENT',
+        entityId: escalation.assignmentId,
+        description: 'MPDSR recommendation assignment auto-escalated to PCN Coordinator',
+        beforeValues: { status: from },
+        afterValues: { status: RecommendationAssignmentStatus.ESCALATED },
+        metadata: {
+          escalationType: escalation.type,
+          escalationId: escalation.id,
+        },
+      });
+
+      return true;
+    }
 
     const current = await this.assignmentRepository.findOne({
       where: { id: escalation.assignmentId },
