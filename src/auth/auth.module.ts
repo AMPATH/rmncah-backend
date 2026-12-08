@@ -17,13 +17,18 @@ import { JwtStrategy } from './strategies/jwt.strategy.js';
 import { SessionsModule } from './sessions/sessions.module.js';
 import { MyAccessService } from './access/my-access.service.js';
 import { UserRoleAssignment } from '../shared/rbac/user-role-assignments/entities/user-role-assignment.entity.js';
+import { UserPermissionAssignment } from '../shared/rbac/user-permissions/entities/user-permission-assignment.entity.js';
 
 @Module({
   imports: [
     UsersModule,
     InvitationsModule,
     EmailModule,
-    TypeOrmModule.forFeature([PasswordReset, UserRoleAssignment]),
+    TypeOrmModule.forFeature([
+      PasswordReset,
+      UserRoleAssignment,
+      UserPermissionAssignment,
+    ]),
     PassportModule,
     
     SessionsModule,
