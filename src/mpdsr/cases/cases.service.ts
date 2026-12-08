@@ -63,6 +63,10 @@ import {
   Icd11CauseType,
 } from '../causes-of-death/entities/icd11-cause-type.entity.js';
 
+import { AuditService } from '../../shared/audit/audit.service.js';
+import { AuditAction } from '../../shared/audit/enums/audit-action.enum.js';
+import { AuditModule } from '../../shared/audit/enums/audit-module.enum.js';
+
 type ClinicalDetails = Record<string, unknown>;
 
 @Injectable()
@@ -73,6 +77,8 @@ export class CasesService {
     private readonly dataSource: DataSource,
     private readonly notifications: NotificationsService,
     private readonly recipients: NotificationRecipientsService,
+
+    private readonly audit: AuditService,
   ) {}
 
   // DATE HELPERS
@@ -941,6 +947,23 @@ export class CasesService {
 
       const savedCase = await caseRepository.save(newCase);
 
+      await this.audit.record(
+        {
+          module: AuditModule.MPDSR,
+          action: AuditAction.CREATED,
+          actorUserId: reportedBy,
+          entityType: 'CASE',
+          entityId: savedCase.id,
+          description: 'MPDSR case created',
+          afterValues: {
+            caseNumber: savedCase.caseNumber,
+            caseType: savedCase.caseType,
+            status: savedCase.status,
+          },
+        },
+        manager,
+      );
+
       if (dto.contributingFactorIds !== undefined) {
         await this.saveReporterContributingFactors(
           savedCase.id,
@@ -1100,6 +1123,20 @@ export class CasesService {
           reason: 'Reporter submitted the completed case.',
           remarks: null,
         }),
+      );
+
+      await this.audit.record(
+        {
+          module: AuditModule.MPDSR,
+          action: AuditAction.UPDATED,
+          actorUserId: userId,
+          entityType: 'CASE',
+          entityId: id,
+          description: 'MPDSR case submitted',
+          beforeValues: { status: previousStatus },
+          afterValues: { status: CaseStatus.NOTIFIED },
+        },
+        manager,
       );
 
       return caseRepository.findOneOrFail({
@@ -1371,12 +1408,23 @@ export class CasesService {
         'comments',
       ] as const;
 
+      const changedFields: string[] = [];
+
       for (const field of allowedFields) {
         if (dto[field] !== undefined) {
+          changedFields.push(field);
           Object.assign(caseRecord, {
             [field]: dto[field],
           });
         }
+      }
+
+      if (dto.details !== undefined) {
+        changedFields.push('details');
+      }
+
+      if (dto.contributingFactorIds !== undefined) {
+        changedFields.push('contributingFactorIds');
       }
 
       if (dto.contributingFactorIds !== undefined) {
@@ -1423,6 +1471,21 @@ export class CasesService {
 
       await caseRepository.save(caseRecord);
 
+      if (changedFields.length > 0) {
+        await this.audit.record(
+          {
+            module: AuditModule.MPDSR,
+            action: AuditAction.UPDATED,
+            actorUserId: userId,
+            entityType: 'CASE',
+            entityId: id,
+            description: 'MPDSR case updated',
+            metadata: { changedFields },
+          },
+          manager,
+        );
+      }
+
       return caseRepository.findOneOrFail({
         where: {
           id,
@@ -1468,6 +1531,19 @@ export class CasesService {
       }
 
       await manager.getRepository(Case).softDelete(caseRecord.id);
+
+      await this.audit.record(
+        {
+          module: AuditModule.MPDSR,
+          action: AuditAction.DELETED,
+          actorUserId: userId,
+          entityType: 'CASE',
+          entityId: caseRecord.id,
+          description: 'MPDSR case soft-deleted',
+          afterValues: { caseNumber: caseRecord.caseNumber },
+        },
+        manager,
+      );
 
       return {
         message: 'Case successfully soft-deleted.',
@@ -1561,6 +1637,20 @@ export class CasesService {
         reason: 'Case closure approved by the Facility MPDSR Chair.',
         remarks,
       }),
+    );
+
+    await this.audit.record(
+      {
+        module: AuditModule.MPDSR,
+        action: AuditAction.UPDATED,
+        actorUserId: closedBy,
+        entityType: 'CASE',
+        entityId: caseId,
+        description: 'MPDSR case closed',
+        beforeValues: { status: previousStatus },
+        afterValues: { status: CaseStatus.CLOSED },
+      },
+      manager,
     );
 
     return caseRecord;
