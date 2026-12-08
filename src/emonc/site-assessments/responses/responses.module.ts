@@ -12,6 +12,7 @@ import { FacilityAssessment } from '../facility-assessments/entities/facility-as
 
 import { ScoringModule } from '../scoring/scoring.module.js';
 import { FindingsModule } from '../findings/findings.module.js';
+import { FacilityAssessmentsModule } from '../facility-assessments/facility-assessments.module.js';
 
 @Module({
   imports: [
@@ -23,6 +24,7 @@ import { FindingsModule } from '../findings/findings.module.js';
     ]),
     ScoringModule,
     FindingsModule,
+    FacilityAssessmentsModule,
   ],
   controllers: [ResponsesController],
   providers: [ResponsesService],

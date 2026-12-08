@@ -1,3 +1,4 @@
+
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -6,16 +7,22 @@ import { UserRoleAssignment } from '../../shared/rbac/user-role-assignments/enti
 import { UserPermissionAssignment } from '../../shared/rbac/user-permissions/entities/user-permission-assignment.entity.js';
 import { PermissionEffect } from '../../shared/rbac/enum/permission-effect.enum.js';
 import { SystemModule } from '../../shared/rbac/enum/system-module.enum.js';
-import { SCOPE_INDEPENDENT_MPDSR_PERMISSIONS } from '../../shared/rbac/authorization/authorization.service.js';
+
+import {
+  SCOPE_INDEPENDENT_MPDSR_PERMISSIONS,
+  SCOPE_INDEPENDENT_EMONC_REPORT_PERMISSIONS,
+} from '../../shared/rbac/authorization/authorization.service.js';
+
 import type { UserOrganizationAssignment } from '../../shared/user-organization-assignments/entities/user-organization-assignment.entity.js';
 import type { OrganizationLevel } from '../../shared/user-organization-assignments/enum/organization-level.enum.js';
 import { RoleScopeType } from '../../shared/rbac/enum/role-scope-type.enum.js';
+
+const SCOPE_INDEPENDENT_EMONC_ROLE = 'PROGRAM_LEAD';
 
 export interface AccessRole {
   code: string;
   name: string;
   module: SystemModule;
-  // Where the role operates, and the level of place it is given at.
   scopeType: RoleScopeType;
   organizationLevel: OrganizationLevel | null;
 }
@@ -25,17 +32,14 @@ export interface AccessPlace {
   level: OrganizationLevel;
   place: { id: string; name: string } | null;
   roles: AccessRole[];
-  // What the person can do at this place.
   permissions: string[];
 }
 
 export interface MyAccess {
-  // Programmes the person can open.
   modules: SystemModule[];
   platform: { roles: AccessRole[]; permissions: string[] };
   places: AccessPlace[];
-  // Programme roles held without a place (ROLE_ONLY, for example the PCN
-  // Coordinator), with only the permissions usable without a place.
+  // Programme roles held without a place, with only approved permissions.
   withoutPlace: { roles: AccessRole[]; permissions: string[] };
 }
 
@@ -46,6 +50,7 @@ function placeOf(assignment: UserOrganizationAssignment) {
     assignment.subCounty ??
     assignment.county ??
     null;
+
   return place ? { id: place.id, name: place.name } : null;
 }
 
@@ -96,16 +101,22 @@ export class MyAccessService {
 
     const platformRoles: AccessRole[] = [];
     const platformPermissions = new Set<string>();
+
     const places = new Map<string, AccessPlace & { codes: Set<string> }>();
+
     const modules = new Set<SystemModule>();
+
     const roleOnlyRoles: AccessRole[] = [];
     const roleOnlyPermissions = new Set<string>();
-    const usableWithoutPlace = new Set<string>(
-      SCOPE_INDEPENDENT_MPDSR_PERMISSIONS,
-    );
+
+    const usableWithoutPlace = new Set<string>([
+      ...SCOPE_INDEPENDENT_MPDSR_PERMISSIONS,
+      ...SCOPE_INDEPENDENT_EMONC_REPORT_PERMISSIONS,
+    ]);
 
     for (const assignment of assignments) {
       const { role } = assignment;
+
       const accessRole: AccessRole = {
         code: role.code,
         name: role.name,
@@ -113,29 +124,50 @@ export class MyAccessService {
         scopeType: role.scopeType,
         organizationLevel: role.organizationLevel,
       };
+
       // A permission only counts within its role's own programme.
       const codes = (role.permissions ?? [])
         .map((rolePermission) => rolePermission.permission)
-        .filter((permission) => permission && permission.module === role.module)
+        .filter(
+          (permission) => permission && permission.module === role.module,
+        )
         .map((permission) => permission.code);
 
       modules.add(role.module);
 
       const organization = assignment.organizationAssignment;
+
       if (!organization) {
         if (role.module === SystemModule.PLATFORM) {
           platformRoles.push(accessRole);
           codes.forEach((code) => platformPermissions.add(code));
         } else if (role.scopeType === RoleScopeType.ROLE_ONLY) {
           roleOnlyRoles.push(accessRole);
-          codes
-            .filter((code) => usableWithoutPlace.has(code))
-            .forEach((code) => roleOnlyPermissions.add(code));
+
+          const permittedCodes = codes.filter((code) => {
+            if (!usableWithoutPlace.has(code)) {
+              return false;
+            }
+
+            // Only PROGRAM_LEAD may expose scope-independent EMONC reports.
+            if (role.module === SystemModule.EMONC) {
+              return (
+                role.code === SCOPE_INDEPENDENT_EMONC_ROLE &&
+                SCOPE_INDEPENDENT_EMONC_REPORT_PERMISSIONS.includes(code)
+              );
+            }
+
+            return true;
+          });
+
+          permittedCodes.forEach((code) => roleOnlyPermissions.add(code));
         }
+
         continue;
       }
 
       let entry = places.get(organization.id);
+
       if (!entry) {
         entry = {
           organizationAssignmentId: organization.id,
@@ -145,8 +177,10 @@ export class MyAccessService {
           permissions: [],
           codes: new Set<string>(),
         };
+
         places.set(organization.id, entry);
       }
+
       entry.roles.push(accessRole);
       codes.forEach((code) => entry.codes.add(code));
     }

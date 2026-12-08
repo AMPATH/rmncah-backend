@@ -5,11 +5,12 @@ import {
   BadRequestException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, Repository } from 'typeorm';
+import { DataSource, Repository, In } from 'typeorm';
 
 import {
   Finding,
 } from './entities/finding.entity.js';
+import { FacilityAssessmentsService } from '../facility-assessments/facility-assessments.service.js';
 
 import { CreateFindingDto } from './dto/create-finding.dto.js';
 import { UpdateFindingDto } from './dto/update-finding.dto.js';
@@ -18,6 +19,7 @@ import { FacilityAssessment } from '../facility-assessments/entities/facility-as
 import { AssessmentSection } from '../templates/entities/assessment-section.entity.js';
 import { AssessmentQuestion } from '../templates/entities/assessment-question.entity.js';
 import { AssessmentResponse } from '../responses/entities/assessment-response.entity.js';
+import { Recommendation } from '../recommendations/entities/recommendation.entity.js';
 import { AssessmentQuestionType } from '../templates/enums/assessment-question.enum.js';
 import { FindingSource, FindingStatus } from './enums/findings.enum.js';
 
@@ -34,6 +36,7 @@ interface ScoredPart {
 @Injectable()
 export class FindingsService {
   constructor(
+    private readonly facilityAssessmentsService: FacilityAssessmentsService,
     private readonly dataSource: DataSource,
 
     @InjectRepository(Finding)
@@ -217,23 +220,96 @@ export class FindingsService {
       }
     }
 
-    // Replace only automatic findings for this section.
-    // Manual findings are preserved.
+    // Reconcile automatic findings instead of deleting and recreating them.
+    // This preserves finding IDs and prevents recommendation cascade deletion.
     const result = await this.dataSource.transaction(async (manager) => {
-      const repository = manager.getRepository(Finding);
+      const findingRepository = manager.getRepository(Finding);
+      const recommendationRepository = manager.getRepository(Recommendation);
 
-      const deleted = await repository.delete({
-        facilityAssessmentId,
-        sectionId,
-        source: FindingSource.AUTOMATIC,
+      const existingFindings = await findingRepository.find({
+        where: {
+          facilityAssessmentId,
+          sectionId,
+          source: FindingSource.AUTOMATIC,
+        },
       });
 
-      const saved =
-        automaticFindings.length === 0
-          ? []
-          : await repository.save(automaticFindings);
+      const existingIds = existingFindings.map((finding) => finding.id);
 
-      return { saved, previousCount: deleted.affected ?? 0 };
+      const linkedRecommendations = existingIds.length
+        ? await recommendationRepository.find({
+            where: {
+              findingId: In(existingIds),
+            },
+            select: {
+              findingId: true,
+            },
+          })
+        : [];
+
+      const findingsWithRecommendations = new Set(
+        linkedRecommendations.map((recommendation) => recommendation.findingId),
+      );
+
+      const existingByQuestion = new Map<string, Finding[]>();
+
+      for (const finding of existingFindings) {
+        const questionId = finding.questionId ?? '';
+        const matches = existingByQuestion.get(questionId) ?? [];
+        matches.push(finding);
+        existingByQuestion.set(questionId, matches);
+      }
+
+      const findingsToSave: Finding[] = [];
+      const findingIdsToDelete: string[] = [];
+
+      for (const generated of automaticFindings) {
+        const questionId = generated.questionId ?? '';
+        const matches = existingByQuestion.get(questionId) ?? [];
+
+        // Prefer the existing finding that already has recommendations.
+        const preservedIndex = matches.findIndex((finding) =>
+          findingsWithRecommendations.has(finding.id),
+        );
+
+        const existingIndex = preservedIndex >= 0 ? preservedIndex : 0;
+        const existing = matches.splice(existingIndex, 1)[0];
+
+        if (existing) {
+          existing.title = generated.title;
+          existing.description = generated.description;
+          existing.status = FindingStatus.OPEN;
+          findingsToSave.push(existing);
+        } else {
+          findingsToSave.push(generated);
+        }
+      }
+
+      // Gaps no longer present in the answers are resolved.
+      for (const remaining of existingByQuestion.values()) {
+        for (const finding of remaining) {
+          if (findingsWithRecommendations.has(finding.id)) {
+            // Retain the finding because recommendations depend on it.
+            finding.status = FindingStatus.ADDRESSED;
+            findingsToSave.push(finding);
+          } else {
+            findingIdsToDelete.push(finding.id);
+          }
+        }
+      }
+
+      if (findingIdsToDelete.length > 0) {
+        await findingRepository.delete({
+          id: In(findingIdsToDelete),
+        });
+      }
+
+      const saved =
+        findingsToSave.length > 0
+          ? await findingRepository.save(findingsToSave)
+          : [];
+
+      return { saved, previousCount: existingFindings.length };
     });
 
     // This runs on every response save, so log only when the count changes.
@@ -260,7 +336,8 @@ export class FindingsService {
   // Create a manual finding.
   async create(
     dto: CreateFindingDto,
-    actorUserId?: string | null,
+    userId: string,
+    organizationAssignmentId: string,
   ): Promise<Finding> {
     const assessment = await this.assessmentRepository.findOne({
       where: { id: dto.facilityAssessmentId },
@@ -269,6 +346,12 @@ export class FindingsService {
     if (!assessment) {
       throw new NotFoundException('Facility assessment not found');
     }
+
+    await this.facilityAssessmentsService.findOne(
+      dto.facilityAssessmentId,
+      userId,
+      organizationAssignmentId,
+    );
 
     if (
       assessment.status !== 'DRAFT' &&
@@ -335,7 +418,7 @@ export class FindingsService {
     await this.audit.recordSafe({
       module: AuditModule.EMONC,
       action: AuditAction.CREATED,
-      actorUserId: actorUserId ?? null,
+      actorUserId: userId,
       entityType: 'FINDING',
       entityId: saved.id,
       description: 'Finding created',
@@ -354,7 +437,15 @@ export class FindingsService {
   // Get all findings for an assessment.
   async findByAssessment(
     facilityAssessmentId: string,
+    userId: string,
+    organizationAssignmentId: string,
   ): Promise<Finding[]> {
+    await this.facilityAssessmentsService.findOne(
+      facilityAssessmentId,
+      userId,
+      organizationAssignmentId,
+    );
+
     const assessment = await this.assessmentRepository.findOne({
       where: { id: facilityAssessmentId },
     });
@@ -376,7 +467,11 @@ export class FindingsService {
   }
 
   // Get one finding.
-  async findOne(id: string): Promise<Finding> {
+  async findOne(
+    id: string,
+    userId: string,
+    organizationAssignmentId: string,
+  ): Promise<Finding> {
     const finding = await this.findingRepository.findOne({
       where: { id },
       relations: {
@@ -390,6 +485,12 @@ export class FindingsService {
       throw new NotFoundException('Finding not found');
     }
 
+    await this.facilityAssessmentsService.findOne(
+      finding.facilityAssessmentId,
+      userId,
+      organizationAssignmentId,
+    );
+
     return finding;
   }
 
@@ -397,9 +498,10 @@ export class FindingsService {
   async update(
     id: string,
     dto: UpdateFindingDto,
-    actorUserId?: string | null,
+    userId: string,
+    organizationAssignmentId: string,
   ): Promise<Finding> {
-    const finding = await this.findOne(id);
+    const finding = await this.findOne(id, userId, organizationAssignmentId);
 
     const previous = {
       title: finding.title,
@@ -433,7 +535,7 @@ export class FindingsService {
       await this.audit.recordSafe({
         module: AuditModule.EMONC,
         action: AuditAction.UPDATED,
-        actorUserId: actorUserId ?? null,
+        actorUserId: userId,
         entityType: 'FINDING',
         entityId: id,
         description: 'Finding updated',
@@ -448,9 +550,10 @@ export class FindingsService {
   // Mark finding as addressed.
   async markAsAddressed(
     id: string,
-    actorUserId?: string | null,
+    userId: string,
+    organizationAssignmentId: string,
   ): Promise<Finding> {
-    const finding = await this.findOne(id);
+    const finding = await this.findOne(id, userId, organizationAssignmentId);
 
     const previousStatus = finding.status;
 
@@ -461,7 +564,7 @@ export class FindingsService {
     await this.audit.recordSafe({
       module: AuditModule.EMONC,
       action: AuditAction.UPDATED,
-      actorUserId: actorUserId ?? null,
+      actorUserId: userId,
       entityType: 'FINDING',
       entityId: id,
       description: 'Finding marked as addressed',
