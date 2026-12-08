@@ -1,4 +1,3 @@
-
 import {
   Injectable,
   NotFoundException,
@@ -125,9 +124,10 @@ export class CohortModuleAssignmentsService {
     return this.assignmentRepository.save(assignment);
   }
 
-  // Retrieve all modules assigned to a cohort with active sections and materials
+  // Retrieve assigned modules only when the requesting mentor owns the cohort
   async findByCohort(
     cohortId: string,
+    requestingMentorId: string,
   ): Promise<CohortModuleAssignment[]> {
     const cohort = await this.cohortRepository.findOne({
       where: { id: cohortId },
@@ -136,6 +136,12 @@ export class CohortModuleAssignmentsService {
     if (!cohort) {
       throw new NotFoundException(
         `Cohort with ID ${cohortId} not found`,
+      );
+    }
+
+    if (cohort.mentorId !== requestingMentorId) {
+      throw new ForbiddenException(
+        'You are not authorized to view modules assigned to this cohort',
       );
     }
 

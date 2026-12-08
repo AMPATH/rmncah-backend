@@ -1,4 +1,3 @@
-
 import {
   Body,
   Controller,
@@ -33,10 +32,7 @@ interface AuthenticatedRequest extends Request {
 
 @Controller('emonc/cohort-module-assignments')
 @UseGuards(JwtAuthGuard, RolesGuard)
-@Roles(
-  SystemModule.EMONC,
-  EmoncRole.MENTOR,
-)
+@Roles(SystemModule.EMONC, EmoncRole.MENTOR)
 export class CohortModuleAssignmentsController {
   constructor(
     private readonly cohortModuleAssignmentsService: CohortModuleAssignmentsService,
@@ -62,13 +58,15 @@ export class CohortModuleAssignmentsController {
     );
   }
 
-  // View modules assigned to a cohort
+  // View modules assigned to a cohort owned by the authenticated mentor
   @Get(':cohortId/modules')
   findByCohort(
     @Param('cohortId', ParseUUIDPipe) cohortId: string,
+    @Req() request: AuthenticatedRequest,
   ) {
     return this.cohortModuleAssignmentsService.findByCohort(
       cohortId,
+      request.user.userId,
     );
   }
 

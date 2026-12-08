@@ -16,6 +16,7 @@ import { AssessmentResponse } from './entities/assessment-response.entity.js';
 import { FacilityAssessment } from '../facility-assessments/entities/facility-assessment.entity/facility-assessment.entity.js';
 import { ScoringService } from '../scoring/scoring.service.js';
 import { FindingsService } from '../findings/findings.service.js';
+import { FacilityAssessmentsService } from '../facility-assessments/facility-assessments.service.js';
 
 @Injectable()
 export class ResponsesService {
@@ -24,7 +25,9 @@ export class ResponsesService {
 
     private readonly scoringService: ScoringService,
 
-      private readonly findingsService: FindingsService,
+    private readonly findingsService: FindingsService,
+
+    private readonly facilityAssessmentsService: FacilityAssessmentsService,
 
     @InjectRepository(AssessmentResponse)
     private readonly responseRepository: Repository<AssessmentResponse>,
@@ -42,6 +45,8 @@ export class ResponsesService {
   async saveSectionResponses(
     facilityAssessmentId: string,
     dto: SaveSectionResponsesDto,
+    userId: string,
+    organizationAssignmentId: string,
   ) {
     const assessment = await this.assessmentRepository.findOne({
       where: { id: facilityAssessmentId },
@@ -50,6 +55,12 @@ export class ResponsesService {
     if (!assessment) {
       throw new NotFoundException('Facility assessment not found.');
     }
+
+    await this.facilityAssessmentsService.assertMentorFacilityAccess(
+      userId,
+      organizationAssignmentId,
+      assessment.facilityId,
+    );
 
     if (assessment.status !== 'DRAFT') {
       throw new ForbiddenException(
@@ -71,13 +82,17 @@ export class ResponsesService {
       );
     }
 
-    if (!dto.responses?.length) {
+    // An explicitly empty array means clear this section.
+    // A missing or invalid responses property must never trigger deletion.
+    if (!Array.isArray(dto.responses)) {
       throw new BadRequestException(
-        'At least one response must be submitted.',
+        'Responses must be provided as an array.',
       );
     }
 
-    const questionIds = dto.responses.map(
+    const submittedResponses = dto.responses;
+
+    const questionIds = submittedResponses.map(
       (response) => response.questionId,
     );
 
@@ -87,19 +102,32 @@ export class ResponsesService {
       );
     }
 
-    const questions = await this.questionRepository.find({
+    // Load every answerable question in this section. This defines the
+    // exact scope in which omitted responses may be deleted.
+    const sectionQuestions = await this.questionRepository.find({
       where: {
-        id: In(questionIds),
         sectionId: section.id,
         isAnswerable: true,
       },
+      select: {
+        id: true,
+      },
     });
 
-    if (questions.length !== questionIds.length) {
+    const sectionQuestionIds = new Set(
+      sectionQuestions.map((question) => question.id),
+    );
+
+    if (questionIds.some((questionId) => !sectionQuestionIds.has(questionId))) {
       throw new BadRequestException(
         'One or more questions are invalid, not answerable, or do not belong to this section.',
       );
     }
+
+    const submittedQuestionIds = new Set(questionIds);
+    const omittedQuestionIds = [...sectionQuestionIds].filter(
+      (questionId) => !submittedQuestionIds.has(questionId),
+    );
 
     // Save all submitted responses in one transaction.
     const savedResponses = await this.dataSource.transaction(
@@ -108,7 +136,15 @@ export class ResponsesService {
 
         const saved: AssessmentResponse[] = [];
 
-        for (const response of dto.responses) {
+        // Delete only omitted answers belonging to this assessment section.
+        if (omittedQuestionIds.length > 0) {
+          await repository.delete({
+            facilityAssessmentId,
+            questionId: In(omittedQuestionIds),
+          });
+        }
+
+        for (const response of submittedResponses) {
           const existing = await repository.findOne({
             where: {
               facilityAssessmentId,
@@ -134,30 +170,31 @@ export class ResponsesService {
       },
     );
 
-    // Calculate the score after the transaction commits.
-    // Calculate the section score after saving responses.
-const score = await this.scoringService.calculateSectionScore(
-  facilityAssessmentId,
-  section.id,
-);
+    // Recalculate the score after the transaction commits.
+    const score = await this.scoringService.calculateSectionScore(
+      facilityAssessmentId,
+      section.id,
+    );
 
-// Refresh automatic findings for the section.
-const findings =
-  await this.findingsService.generateAutomaticFindings(
-    facilityAssessmentId,
-    section.id,
-  );
+    // Refresh automatic findings for the section.
+    const findings =
+      await this.findingsService.generateAutomaticFindings(
+        facilityAssessmentId,
+        section.id,
+      );
 
-return {
-  responses: savedResponses,
-  score,
-  findings,
-};
+    return {
+      responses: savedResponses,
+      score,
+      findings,
+    };
   }
 
   async findSectionResponses(
     facilityAssessmentId: string,
     sectionId: string,
+    userId: string,
+    organizationAssignmentId: string,
   ): Promise<AssessmentResponse[]> {
     const assessment = await this.assessmentRepository.findOne({
       where: { id: facilityAssessmentId },
@@ -166,6 +203,12 @@ return {
     if (!assessment) {
       throw new NotFoundException('Facility assessment not found.');
     }
+
+    await this.facilityAssessmentsService.assertMentorFacilityAccess(
+      userId,
+      organizationAssignmentId,
+      assessment.facilityId,
+    );
 
     const section = await this.sectionRepository.findOne({
       where: {

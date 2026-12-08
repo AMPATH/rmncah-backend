@@ -1,3 +1,4 @@
+
 import {
   CanActivate,
   ExecutionContext,
@@ -10,7 +11,9 @@ import { Reflector } from '@nestjs/core';
 import {
   AuthorizationService,
   SCOPE_INDEPENDENT_MPDSR_PERMISSIONS,
+  SCOPE_INDEPENDENT_EMONC_REPORT_PERMISSIONS,
 } from '../authorization.service.js';
+
 import {
   REQUIRED_PERMISSIONS_KEY,
   RequiredPermissionsMetadata,
@@ -26,8 +29,6 @@ interface AuthenticatedRequest {
     'x-organization-assignment-id'?: string | string[];
   };
 }
-
-
 
 @Injectable()
 export class PermissionsGuard implements CanActivate {
@@ -67,7 +68,8 @@ export class PermissionsGuard implements CanActivate {
 
     const organizationAssignmentId = assignmentHeader?.trim() || undefined;
 
-    const canUseScopeIndependentPermission =
+    // PCN Coordinator: approved scope-independent MPDSR permissions only.
+    const canUseScopeIndependentMpdsrPermission =
       module === 'MPDSR' &&
       permissions.length > 0 &&
       (requiredPermissions.match === 'ANY'
@@ -77,6 +79,18 @@ export class PermissionsGuard implements CanActivate {
         : permissions.every((permission) =>
             SCOPE_INDEPENDENT_MPDSR_PERMISSIONS.includes(permission),
           ));
+
+    // Program Lead: approved scope-independent EMONC report permissions only.
+    const canUseScopeIndependentEmoncReportPermission =
+      module === 'EMONC' &&
+      permissions.length > 0 &&
+      permissions.every((permission) =>
+        SCOPE_INDEPENDENT_EMONC_REPORT_PERMISSIONS.includes(permission),
+      );
+
+    const canUseScopeIndependentPermission =
+      canUseScopeIndependentMpdsrPermission ||
+      canUseScopeIndependentEmoncReportPermission;
 
     if (
       module !== 'PLATFORM' &&
@@ -94,8 +108,8 @@ export class PermissionsGuard implements CanActivate {
       );
     }
 
-    // One permission lookup for the whole check. Both methods return false
-    // for an empty list, so a missing permission list can never authorize.
+    // One permission lookup for the whole check.
+    // Both methods return false for an empty list.
     const authorized =
       requiredPermissions.match === 'ANY'
         ? await this.authorizationService.hasAnyPermission(

@@ -1,3 +1,4 @@
+
 import { BadRequestException, Injectable } from '@nestjs/common';
 
 import { AccountStatus } from '../../users/enum/users.enum.js';
@@ -8,6 +9,7 @@ import { Repository } from 'typeorm';
 import { Permission } from '../permissions/entities/permission.entity.js';
 import { SystemModule } from '../enum/system-module.enum.js';
 import { UserPermissionAssignment } from '../user-permissions/entities/user-permission-assignment.entity.js';
+import { RoleScopeType } from '../enum/role-scope-type.enum.js';
 
 const SCOPE_INDEPENDENT_MPDSR_ROLE = 'PCN_COORDINATOR';
 
@@ -15,6 +17,13 @@ export const SCOPE_INDEPENDENT_MPDSR_PERMISSIONS = [
   'mpdsr.recommendation_escalations.read',
   'mpdsr.recommendation_escalations.claim',
   'mpdsr.recommendations.reassign',
+];
+
+const SCOPE_INDEPENDENT_EMONC_ROLE = 'PROGRAM_LEAD';
+
+export const SCOPE_INDEPENDENT_EMONC_REPORT_PERMISSIONS = [
+  'emonc.reports.read',
+  'emonc.reports.export',
 ];
 
 @Injectable()
@@ -31,8 +40,10 @@ export class AuthorizationService {
    * Retrieves all permissions granted to a user within a module
    * and a specific organizational assignment.
    *
-   * PLATFORM roles are system-wide and have no organization assignment.
-   * MPDSR and EMONC roles require an active organization assignment.
+   * PLATFORM roles are system-wide.
+   * MPDSR PCN_COORDINATOR has specific scope-independent permissions.
+   * EMONC PROGRAM_LEAD has scope-independent report permissions only.
+   * Other MPDSR and EMONC permissions require an active organization assignment.
    */
   async getUserPermissions(
     userId: string,
@@ -48,10 +59,14 @@ export class AuthorizationService {
     const scopeIndependentMpdsr =
       module === SystemModule.MPDSR && !organizationAssignmentId;
 
+    const scopeIndependentEmoncReports =
+      module === SystemModule.EMONC && !organizationAssignmentId;
+
     if (
       module !== SystemModule.PLATFORM &&
       !organizationAssignmentId &&
-      !scopeIndependentMpdsr
+      !scopeIndependentMpdsr &&
+      !scopeIndependentEmoncReports
     ) {
       throw new BadRequestException(
         'An organizational assignment is required for module permissions.',
@@ -87,6 +102,24 @@ export class AuthorizationService {
         })
         .andWhere('permission.code IN (:...scopeIndependentPermissions)', {
           scopeIndependentPermissions: SCOPE_INDEPENDENT_MPDSR_PERMISSIONS,
+        })
+        .andWhere('assignedUser.status = :activeUserStatus', {
+          activeUserStatus: AccountStatus.ACTIVE,
+        })
+        .andWhere('assignedUser.deletedAt IS NULL');
+    } else if (scopeIndependentEmoncReports) {
+      query
+        .innerJoin('assignment.user', 'assignedUser')
+        .andWhere('assignment.organizationAssignmentId IS NULL')
+        .andWhere('role.code = :scopeIndependentRole', {
+          scopeIndependentRole: SCOPE_INDEPENDENT_EMONC_ROLE,
+        })
+        .andWhere('role.scopeType = :scopeType', {
+          scopeType: RoleScopeType.ROLE_ONLY,
+        })
+        .andWhere('permission.code IN (:...scopeIndependentPermissions)', {
+          scopeIndependentPermissions:
+            SCOPE_INDEPENDENT_EMONC_REPORT_PERMISSIONS,
         })
         .andWhere('assignedUser.status = :activeUserStatus', {
           activeUserStatus: AccountStatus.ACTIVE,
