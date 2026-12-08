@@ -820,7 +820,27 @@ export class RecommendationAssignmentsService {
         previousAssignment.status = RecommendationAssignmentStatus.SUPERSEDED;
         await assignmentRepository.save(previousAssignment);
 
-        return assignmentRepository.save(replacement);
+        const savedReplacement = await assignmentRepository.save(replacement);
+
+        await this.audit.record(
+          {
+            module: AuditModule.MPDSR,
+            action: AuditAction.UPDATED,
+            actorUserId: userId,
+            entityType: 'RECOMMENDATION_ASSIGNMENT',
+            entityId: previousAssignment.id,
+            description: 'MPDSR recommendation assignment reassigned',
+            beforeValues: { status: RecommendationAssignmentStatus.ACTIVE },
+            afterValues: {
+              status: RecommendationAssignmentStatus.SUPERSEDED,
+              newAssignmentId: savedReplacement.id,
+              newResponsibleUserId: savedReplacement.responsibleUserId,
+            },
+          },
+          manager,
+        );
+
+        return savedReplacement;
       });
 
     await this.notifyAssignmentCreated(replacementAssignment.id);
@@ -1015,6 +1035,29 @@ export class RecommendationAssignmentsService {
         await assignmentRepository.save(previousAssignment);
 
         const saved = await assignmentRepository.save(replacement);
+
+        const isEscalation =
+          LEVEL_RANK[dto.targetLevel] > LEVEL_RANK[previousAssignment.targetLevel];
+
+        await this.audit.record(
+          {
+            module: AuditModule.MPDSR,
+            action: AuditAction.ESCALATED,
+            actorUserId: userId,
+            entityType: 'RECOMMENDATION_ASSIGNMENT',
+            entityId: previousAssignment.id,
+            description: isEscalation
+              ? 'MPDSR recommendation assignment escalated to a higher level'
+              : 'MPDSR recommendation assignment de-escalated to a lower level',
+            beforeValues: { targetLevel: previousAssignment.targetLevel },
+            afterValues: {
+              targetLevel: saved.targetLevel,
+              newAssignmentId: saved.id,
+              newResponsibleUserId: saved.responsibleUserId,
+            },
+          },
+          manager,
+        );
 
         return { saved, fromLevel: previousAssignment.targetLevel };
       },
