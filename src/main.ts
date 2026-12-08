@@ -26,6 +26,11 @@ async function bootstrap() {
   });
 const httpLogger = new Logger('HTTP');
 
+  // Trust the first proxy hop (nginx / load balancer) so req.ip and the
+  // X-Forwarded-For header are interpreted correctly. Without this, audit
+  // logs would record the proxy's address instead of the real client IP.
+  app.getHttpAdapter().getInstance().set('trust proxy', 1);
+
   // Global API prefix
   app.setGlobalPrefix('api');
 
