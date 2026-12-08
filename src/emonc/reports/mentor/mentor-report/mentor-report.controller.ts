@@ -35,7 +35,7 @@ export class MentorReportController {
   ) {}
 
   // ---------------------------------------------------------
-  // JSON REPORTS
+  // ALL COHORT JSON REPORTS
   // ---------------------------------------------------------
 
   @Get('cohorts')
@@ -44,17 +44,8 @@ export class MentorReportController {
     return this.mentorReportService.getMyCohortReports(user.id);
   }
 
-  @Get('cohorts/:cohortId')
-  @RequirePermissions(SystemModule.EMONC, 'emonc.reports.read')
-  getCohortReport(
-    @Param('cohortId', ParseUUIDPipe) cohortId: string,
-    @CurrentUser() user: AuthenticatedUser,
-  ) {
-    return this.mentorReportService.getCohortReport(cohortId, user.id);
-  }
-
   // ---------------------------------------------------------
-  // EXCEL EXPORTS
+  // ALL COHORT EXCEL EXPORT
   // ---------------------------------------------------------
 
   @Get('cohorts/export')
@@ -79,6 +70,49 @@ export class MentorReportController {
 
     response.end(buffer);
   }
+
+  // ---------------------------------------------------------
+  // ALL COHORT PDF EXPORT
+  // ---------------------------------------------------------
+
+  @Get('cohorts/pdf')
+  @RequirePermissions(SystemModule.EMONC, 'emonc.reports.export')
+  async exportMyCohortReportsPdf(
+    @CurrentUser() user: AuthenticatedUser,
+    @Res() response: Response,
+  ): Promise<void> {
+    const reports =
+      await this.mentorReportService.getMyDetailedCohortReports(user.id);
+
+    const buffer =
+      await this.pdfExportService.generateMentorReportsPdf(reports);
+
+    response.set({
+      'Content-Type': 'application/pdf',
+      'Content-Disposition':
+        'attachment; filename="emonc-mentor-cohort-reports.pdf"',
+      'Content-Length': buffer.length,
+    });
+
+    response.end(buffer);
+  }
+
+  // ---------------------------------------------------------
+  // SINGLE COHORT JSON REPORT
+  // ---------------------------------------------------------
+
+  @Get('cohorts/:cohortId')
+  @RequirePermissions(SystemModule.EMONC, 'emonc.reports.read')
+  getCohortReport(
+    @Param('cohortId', ParseUUIDPipe) cohortId: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.mentorReportService.getCohortReport(cohortId, user.id);
+  }
+
+  // ---------------------------------------------------------
+  // SINGLE COHORT EXCEL EXPORT
+  // ---------------------------------------------------------
 
   @Get('cohorts/:cohortId/export')
   @RequirePermissions(SystemModule.EMONC, 'emonc.reports.export')
@@ -107,30 +141,8 @@ export class MentorReportController {
   }
 
   // ---------------------------------------------------------
-  // PDF EXPORTS
+  // SINGLE COHORT PDF EXPORT
   // ---------------------------------------------------------
-
-  @Get('cohorts/pdf')
-  @RequirePermissions(SystemModule.EMONC, 'emonc.reports.export')
-  async exportMyCohortReportsPdf(
-    @CurrentUser() user: AuthenticatedUser,
-    @Res() response: Response,
-  ): Promise<void> {
-    const reports =
-      await this.mentorReportService.getMyDetailedCohortReports(user.id);
-
-    const buffer =
-      await this.pdfExportService.generateMentorReportsPdf(reports);
-
-    response.set({
-      'Content-Type': 'application/pdf',
-      'Content-Disposition':
-        'attachment; filename="emonc-mentor-cohort-reports.pdf"',
-      'Content-Length': buffer.length,
-    });
-
-    response.end(buffer);
-  }
 
   @Get('cohorts/:cohortId/pdf')
   @RequirePermissions(SystemModule.EMONC, 'emonc.reports.export')

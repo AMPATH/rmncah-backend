@@ -1,3 +1,4 @@
+
 import {
   Body,
   Controller,
@@ -11,6 +12,7 @@ import {
 } from '@nestjs/common';
 
 import type { Request } from 'express';
+import type { AuthenticatedUser } from '../../../auth/interfaces/authenticated-user.interface.js';
 
 import { CohortModuleAssignmentsService } from './cohort-module-assignments.service.js';
 import { AssignModuleDto } from './dto/assign-module.dto.js';
@@ -23,11 +25,7 @@ import { SystemModule } from '../../../shared/rbac/enum/system-module.enum.js';
 import { EmoncRole } from '../../../shared/enums/emonc-role.enum.js';
 
 interface AuthenticatedRequest extends Request {
-  user: {
-    userId: string;
-    email: string;
-    role: string;
-  };
+  user: AuthenticatedUser;
 }
 
 @Controller('emonc/cohort-module-assignments')
@@ -54,7 +52,7 @@ export class CohortModuleAssignmentsController {
     return this.cohortModuleAssignmentsService.assignModule(
       cohortId,
       assignModuleDto.trainingModuleId,
-      request.user.userId,
+      request.user.id,
     );
   }
 
@@ -66,7 +64,7 @@ export class CohortModuleAssignmentsController {
   ) {
     return this.cohortModuleAssignmentsService.findByCohort(
       cohortId,
-      request.user.userId,
+      request.user.id,
     );
   }
 
@@ -80,7 +78,7 @@ export class CohortModuleAssignmentsController {
     return this.cohortModuleAssignmentsService.removeAssignment(
       cohortId,
       assignmentId,
-      request.user.userId,
+      request.user.id,
     );
   }
 }
