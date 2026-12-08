@@ -950,6 +950,21 @@ export class ReviewsService {
         }),
       );
 
+      await this.audit.record(
+        {
+          module: AuditModule.MPDSR,
+          action: AuditAction.UPDATED,
+          actorUserId: userId,
+          entityType: 'CASE',
+          entityId: caseId,
+          description: 'MPDSR case review finalized',
+          beforeValues: { status: previousStatus },
+          afterValues: { status: CaseStatus.REVIEW_COMPLETED },
+          metadata: { reviewId: review.id },
+        },
+        manager,
+      );
+
       return review;
     });
   }
