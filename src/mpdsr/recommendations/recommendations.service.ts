@@ -13,6 +13,10 @@ import { CaseStatus } from '../cases/enums/case.enum.js';
 import { CaseRecommendation } from './entities/case-recommendation.entity.js';
 import { CreateCaseRecommendationDto } from './dto/create-case-recommendation.dto.js';
 
+import { AuditService } from '../../shared/audit/audit.service.js';
+import { AuditAction } from '../../shared/audit/enums/audit-action.enum.js';
+import { AuditModule } from '../../shared/audit/enums/audit-module.enum.js';
+
 @Injectable()
 export class RecommendationsService {
   constructor(
@@ -21,6 +25,8 @@ export class RecommendationsService {
     private readonly recommendationRepository: Repository<CaseRecommendation>,
     @InjectRepository(CaseContributingFactor)
     private readonly caseContributingFactorRepository: Repository<CaseContributingFactor>,
+
+    private readonly audit: AuditService,
   ) {}
 
   /**
@@ -73,7 +79,19 @@ export class RecommendationsService {
       recommendation: dto.recommendation.trim(),
     });
 
-    return this.recommendationRepository.save(recommendation);
+    const saved = await this.recommendationRepository.save(recommendation);
+
+    await this.audit.recordSafe({
+      module: AuditModule.MPDSR,
+      action: AuditAction.CREATED,
+      actorUserId: userId,
+      entityType: 'CASE_RECOMMENDATION',
+      entityId: saved.id,
+      description: 'MPDSR case recommendation created',
+      metadata: { caseId, caseContributingFactorId: caseFactor.id },
+    });
+
+    return saved;
   }
 
   /**
