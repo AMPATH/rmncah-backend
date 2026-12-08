@@ -30,11 +30,17 @@ import {
   ReviewCaseRecommendationDto,
 } from './dto/review-case-recommendation.dto.js';
 
+import { AuditService } from '../../shared/audit/audit.service.js';
+import { AuditAction } from '../../shared/audit/enums/audit-action.enum.js';
+import { AuditModule } from '../../shared/audit/enums/audit-module.enum.js';
+
 @Injectable()
 export class ReviewsService {
   constructor(
     private readonly dataSource: DataSource,
     private readonly casesService: CasesService,
+
+    private readonly audit: AuditService,
   ) {}
 
   async startReview(caseId: string, userId: string, assignmentId: string) {
@@ -139,6 +145,21 @@ export class ReviewsService {
           reason: 'Facility MPDSR case review started.',
           remarks: null,
         }),
+      );
+
+      await this.audit.record(
+        {
+          module: AuditModule.MPDSR,
+          action: AuditAction.UPDATED,
+          actorUserId: userId,
+          entityType: 'CASE',
+          entityId: caseId,
+          description: 'MPDSR case review started',
+          beforeValues: { status: previousStatus },
+          afterValues: { status: CaseStatus.UNDER_REVIEW },
+          metadata: { reviewId: savedReview.id },
+        },
+        manager,
       );
 
       return savedReview;
