@@ -38,6 +38,10 @@ import { CreateRecommendationAssignmentDto } from './dto/create-recommendation-a
 import { ReassignRecommendationAssignmentDto } from './dto/reassign-recommendation-assignment.dto.js';
 import { MoveRecommendationAssignmentDto } from './dto/move-recommendation-assignment.dto.js';
 import { CaseRecommendationAssignment } from './entities/case-recommendation-assignment.entity.js';
+
+import { AuditService } from '../../shared/audit/audit.service.js';
+import { AuditAction } from '../../shared/audit/enums/audit-action.enum.js';
+import { AuditModule } from '../../shared/audit/enums/audit-module.enum.js';
 import {
   RecommendationAssignmentLevel,
   RecommendationAssignmentStatus,
@@ -92,6 +96,8 @@ export class RecommendationAssignmentsService {
 
     @InjectRepository(CommunityUnit)
     private readonly communityUnitRepository: Repository<CommunityUnit>,
+
+    private readonly audit: AuditService,
   ) {}
 
   async findEligibleAssignees(
@@ -410,6 +416,26 @@ export class RecommendationAssignmentsService {
 
           const savedAssignment = await assignmentRepository.save(assignment);
 
+          await this.audit.record(
+            {
+              module: AuditModule.MPDSR,
+              action: AuditAction.CREATED,
+              actorUserId: userId,
+              entityType: 'RECOMMENDATION_ASSIGNMENT',
+              entityId: savedAssignment.id,
+              description: 'MPDSR recommendation assigned',
+              afterValues: {
+                status: savedAssignment.status,
+                targetLevel: savedAssignment.targetLevel,
+              },
+              metadata: {
+                recommendationId,
+                responsibleUserId: responsibleUser.id,
+              },
+            },
+            manager,
+          );
+
           if (
             status === RecommendationAssignmentStatus.ACTIVE &&
             caseRecord.status === CaseStatus.REVIEW_COMPLETED
@@ -428,6 +454,20 @@ export class RecommendationAssignmentsService {
                 reason: 'Recommendation implementation started.',
                 remarks: null,
               }),
+            );
+
+            await this.audit.record(
+              {
+                module: AuditModule.MPDSR,
+                action: AuditAction.UPDATED,
+                actorUserId: userId,
+                entityType: 'CASE',
+                entityId: caseRecord.id,
+                description: 'MPDSR case response started',
+                beforeValues: { status: previousStatus },
+                afterValues: { status: CaseStatus.RESPONSE_IN_PROGRESS },
+              },
+              manager,
             );
           }
 
@@ -1144,6 +1184,28 @@ export class RecommendationAssignmentsService {
 
         const savedAssignment = await assignmentRepository.save(assignment);
 
+        await this.audit.record(
+          {
+            module: AuditModule.MPDSR,
+            action:
+              newStatus === RecommendationAssignmentStatus.ACTIVE
+                ? AuditAction.APPROVED
+                : AuditAction.REJECTED,
+            actorUserId: userId,
+            entityType: 'RECOMMENDATION_ASSIGNMENT',
+            entityId: savedAssignment.id,
+            description:
+              newStatus === RecommendationAssignmentStatus.ACTIVE
+                ? 'MPDSR recommendation assignment accepted'
+                : 'MPDSR recommendation assignment declined',
+            afterValues: {
+              status: savedAssignment.status,
+              declineReason: savedAssignment.declineReason,
+            },
+          },
+          manager,
+        );
+
         if (newStatus === RecommendationAssignmentStatus.ACTIVE) {
           await this.recommendationEscalationsService.resolveUnacceptedForAssignment(
             manager,
@@ -1171,6 +1233,20 @@ export class RecommendationAssignmentsService {
               reason: 'Recommendation implementation started.',
               remarks: null,
             }),
+          );
+
+          await this.audit.record(
+            {
+              module: AuditModule.MPDSR,
+              action: AuditAction.UPDATED,
+              actorUserId: userId,
+              entityType: 'CASE',
+              entityId: caseRecord.id,
+              description: 'MPDSR case response started',
+              beforeValues: { status: previousStatus },
+              afterValues: { status: CaseStatus.RESPONSE_IN_PROGRESS },
+            },
+            manager,
           );
         }
 
