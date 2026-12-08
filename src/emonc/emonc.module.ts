@@ -12,6 +12,7 @@ import { RolesGuard } from '../shared/rbac/roles/guards/roles.guard.js';
 import { ProgressModule } from './progress/progress.module.js';
 import { SiteAssessmentsModule } from './site-assessments/site-assessments.module.js';
 import { FeedbackModule } from './feedback/feedback.module.js';
+import { ReportsModule } from './reports/reports.module.js';
 
 @Module({
   imports: [
@@ -24,6 +25,7 @@ import { FeedbackModule } from './feedback/feedback.module.js';
     ModulesModule,
     SiteAssessmentsModule,
     FeedbackModule,
+    ReportsModule,
   ],
   controllers: [],
   providers: [RolesGuard],

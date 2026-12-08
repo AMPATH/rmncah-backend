@@ -88,8 +88,8 @@ const roles = [
     description:
       'Manages EmONC training modules, learning content and program configuration.',
     module: SystemModule.EMONC,
-    scopeType: RoleScopeType.ORGANIZATION,
-    organizationLevel: OrganizationLevel.COUNTY,
+    scopeType: RoleScopeType.ROLE_ONLY,
+    organizationLevel: null,
   },
   {
     code: 'COUNTY_MENTOR_RH',
@@ -137,7 +137,7 @@ const roleScopes: Record<
   PCN_COORDINATOR: { scopeType: RoleScopeType.ROLE_ONLY, organizationLevel: null },
   SUBCOUNTY_COORDINATOR: { scopeType: RoleScopeType.ORGANIZATION, organizationLevel: OrganizationLevel.SUB_COUNTY },
   COUNTY_SURVEILLANCE_LEAD: { scopeType: RoleScopeType.ORGANIZATION, organizationLevel: OrganizationLevel.COUNTY },
-  PROGRAM_LEAD: { scopeType: RoleScopeType.ORGANIZATION, organizationLevel: OrganizationLevel.COUNTY },
+  PROGRAM_LEAD: { scopeType: RoleScopeType.ROLE_ONLY, organizationLevel: null },
   COUNTY_MENTOR_RH: { scopeType: RoleScopeType.ORGANIZATION, organizationLevel: OrganizationLevel.COUNTY },
   MENTOR: { scopeType: RoleScopeType.ORGANIZATION, organizationLevel: OrganizationLevel.FACILITY },
   MENTEE: { scopeType: RoleScopeType.ORGANIZATION, organizationLevel: OrganizationLevel.FACILITY },
@@ -869,6 +869,7 @@ const rolePermissionMappings: Record<string, string[]> = {
     'emonc.feedback.create',
     'emonc.feedback.read',
     'emonc.reports.read',
+    'emonc.reports.export',
   ],
 
   MENTEE: [
@@ -879,6 +880,7 @@ const rolePermissionMappings: Record<string, string[]> = {
     'emonc.sessions.read',
     'emonc.progress.read',
     'emonc.feedback.create',
+      'emonc.reports.read',
   ],
 };
 
