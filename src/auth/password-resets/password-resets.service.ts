@@ -11,6 +11,9 @@ import { PasswordService } from '../password.service.js';
 import { PasswordReset } from './entities/password-reset.entity.js';
 import { ForgotPasswordDto } from './dto/forgot-password.dto.js';
 import { ResetPasswordDto } from './dto/reset-password.dto.js';
+import { AuditService } from '../../shared/audit/audit.service.js';
+import { AuditAction } from '../../shared/audit/enums/audit-action.enum.js';
+import { AuditModule } from '../../shared/audit/enums/audit-module.enum.js';
 
 const RESET_TOKEN_DURATION_MINUTES = 30;
 
@@ -26,6 +29,7 @@ export class PasswordResetsService {
     private readonly passwordService: PasswordService,
     private readonly emailService: EmailService,
     private readonly configService: ConfigService,
+    private readonly audit: AuditService,
   ) {}
 
   // Hashes reset tokens before storing or looking them up.
@@ -107,6 +111,14 @@ export class PasswordResetsService {
     if (!resetDetails) {
       return { message: GENERIC_FORGOT_PASSWORD_MESSAGE };
     }
+
+    await this.audit.recordSafe({
+      module: AuditModule.AUTH,
+      action: AuditAction.PASSWORD_RESET_REQUESTED,
+      entityType: 'PASSWORD_RESET',
+      entityId: resetDetails.resetId,
+      description: 'Password reset link requested',
+    });
 
     const frontendUrl = this.configService
       .getOrThrow<string>('FRONTEND_URL')
@@ -231,6 +243,19 @@ export class PasswordResetsService {
         {
           revokedAt: now,
         },
+      );
+
+      await this.audit.record(
+        {
+          module: AuditModule.AUTH,
+          action: AuditAction.PASSWORD_CHANGED,
+          actorUserId: user.id,
+          entityType: 'USER',
+          entityId: user.id,
+          description: 'Password reset using emailed link',
+          metadata: { method: 'PASSWORD_RESET', resetId: reset.id },
+        },
+        manager,
       );
     });
 

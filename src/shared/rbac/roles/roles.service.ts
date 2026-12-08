@@ -18,7 +18,8 @@ import { SystemModule } from '../enum/system-module.enum.js';
 import { RoleScopeType } from '../enum/role-scope-type.enum.js';
 import { OrganizationLevel } from '../../user-organization-assignments/enum/organization-level.enum.js';
 import { UserRoleAssignment } from '../user-role-assignments/entities/user-role-assignment.entity.js';
-import { RbacAuditService } from '../audit/rbac-audit.service.js';
+import { AuditService } from '../../audit/audit.service.js';
+import { AuditModule } from '../../audit/enums/audit-module.enum.js';
 
 import { CreateRoleDto } from './dto/create-role.dto.js';
 import { UpdateRoleDto } from './dto/update-role.dto.js';
@@ -32,7 +33,7 @@ export type RoleWithUsage = Role & {
 export class RolesService {
   constructor(
     private readonly dataSource: DataSource,
-    private readonly rbacAuditService: RbacAuditService,
+    private readonly rbacAuditService: AuditService,
     @InjectRepository(Role)
     private readonly roleRepository: Repository<Role>,
   ) {}
@@ -150,6 +151,7 @@ export class RolesService {
       await this.rbacAuditService.record(
         {
           actorUserId,
+          module: AuditModule.RBAC,
           action: 'ROLE_CREATED',
           entityType: 'ROLE',
           entityId: role.id,
@@ -268,6 +270,7 @@ export class RolesService {
       await this.rbacAuditService.record(
         {
           actorUserId,
+          module: AuditModule.RBAC,
           action: 'ROLE_UPDATED',
           entityType: 'ROLE',
           entityId: role.id,
@@ -320,6 +323,7 @@ export class RolesService {
       await this.rbacAuditService.record(
         {
           actorUserId,
+          module: AuditModule.RBAC,
           action: 'ROLE_DEACTIVATED',
           entityType: 'ROLE',
           entityId: role.id,
@@ -357,6 +361,7 @@ export class RolesService {
       await this.rbacAuditService.record(
         {
           actorUserId,
+          module: AuditModule.RBAC,
           action: 'ROLE_ACTIVATED',
           entityType: 'ROLE',
           entityId: role.id,

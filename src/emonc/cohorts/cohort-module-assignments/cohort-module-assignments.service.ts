@@ -17,6 +17,10 @@ import { User } from '../../../shared/users/entities/user.entity.js';
 
 import { TrainingModuleStatus } from '../../modules/training-modules/enum/training-module-status.enum.js';
 
+import { AuditService } from '../../../shared/audit/audit.service.js';
+import { AuditAction } from '../../../shared/audit/enums/audit-action.enum.js';
+import { AuditModule } from '../../../shared/audit/enums/audit-module.enum.js';
+
 @Injectable()
 export class CohortModuleAssignmentsService {
   constructor(
@@ -31,6 +35,8 @@ export class CohortModuleAssignmentsService {
 
     @InjectRepository(User)
     private readonly userRepository: Repository<User>,
+
+    private readonly audit: AuditService,
   ) {}
 
   // Retrieve all published training modules with their active sections
@@ -121,7 +127,19 @@ export class CohortModuleAssignmentsService {
       assignedBy,
     });
 
-    return this.assignmentRepository.save(assignment);
+    const saved = await this.assignmentRepository.save(assignment);
+
+    await this.audit.recordSafe({
+      module: AuditModule.EMONC,
+      action: AuditAction.CREATED,
+      actorUserId: assignedBy,
+      entityType: 'COHORT_MODULE_ASSIGNMENT',
+      entityId: saved.id,
+      description: 'Training module assigned to cohort',
+      afterValues: { cohortId, trainingModuleId },
+    });
+
+    return saved;
   }
 
   // Retrieve assigned modules only when the requesting mentor owns the cohort
@@ -198,7 +216,20 @@ export class CohortModuleAssignmentsService {
       );
     }
 
+    const removedId = assignment.id;
+    const removedModuleId = assignment.trainingModuleId;
+
     await this.assignmentRepository.remove(assignment);
+
+    await this.audit.recordSafe({
+      module: AuditModule.EMONC,
+      action: AuditAction.DELETED,
+      actorUserId: assignedBy,
+      entityType: 'COHORT_MODULE_ASSIGNMENT',
+      entityId: removedId,
+      description: 'Training module removed from cohort',
+      beforeValues: { cohortId, trainingModuleId: removedModuleId },
+    });
 
     return {
       message: 'Training module removed from cohort successfully',

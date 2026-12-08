@@ -28,6 +28,10 @@ import { QuestionType } from './enums/question-type.enum.js';
 import { AttemptStatus } from './enums/attempt-status.enum.js';
 import { SubmitAssessmentDto } from './dto/submit-assessment-question.dto.js';
 
+import { AuditService } from '../../../shared/audit/audit.service.js';
+import { AuditAction } from '../../../shared/audit/enums/audit-action.enum.js';
+import { AuditModule } from '../../../shared/audit/enums/audit-module.enum.js';
+
 @Injectable()
 export class AssessmentsService {
   constructor(
@@ -52,13 +56,18 @@ export class AssessmentsService {
 
     @InjectRepository(ModuleSection)
     private readonly sectionRepository: Repository<ModuleSection>,
+
+    private readonly audit: AuditService,
   ) {}
 
   // --------------------------------------------------
   // ASSESSMENT MANAGEMENT
   // --------------------------------------------------
 
-  async createAssessment(dto: CreateModuleAssessmentDto) {
+  async createAssessment(
+    dto: CreateModuleAssessmentDto,
+    actorUserId?: string | null,
+  ) {
     if (dto.type === AssessmentType.SECTION_QUIZ) {
       if (!dto.moduleSectionId) {
         throw new BadRequestException(
@@ -120,7 +129,24 @@ export class AssessmentsService {
       isPublished: false,
     });
 
-    return this.assessmentRepository.save(assessment);
+    const saved = await this.assessmentRepository.save(assessment);
+
+    await this.audit.recordSafe({
+      module: AuditModule.EMONC,
+      action: AuditAction.CREATED,
+      actorUserId: actorUserId ?? null,
+      entityType: 'ASSESSMENT',
+      entityId: saved.id,
+      description: 'Assessment created',
+      afterValues: {
+        trainingModuleId: saved.trainingModuleId,
+        type: saved.type,
+        passMark: saved.passMark,
+        isPublished: saved.isPublished,
+      },
+    });
+
+    return saved;
   }
 
   async findAllAssessments(trainingModuleId?: string) {
@@ -153,6 +179,7 @@ export class AssessmentsService {
   async updateAssessment(
     id: string,
     dto: UpdateModuleAssessmentDto,
+    actorUserId?: string | null,
   ) {
     const assessment = await this.findAssessmentById(id);
 
@@ -201,12 +228,48 @@ export class AssessmentsService {
       );
     }
 
+    const changedKeys = Object.keys(dto);
+    const current = assessment as unknown as Record<string, unknown>;
+    const previousValues: Record<string, unknown> = {};
+
+    for (const key of changedKeys) {
+      previousValues[key] = current[key] ?? null;
+    }
+
     Object.assign(assessment, dto);
 
-    return this.assessmentRepository.save(assessment);
+    const saved = await this.assessmentRepository.save(assessment);
+
+    const savedValues = saved as unknown as Record<string, unknown>;
+    const beforeValues: Record<string, unknown> = {};
+    const afterValues: Record<string, unknown> = {};
+
+    for (const key of changedKeys) {
+      const next = savedValues[key] ?? null;
+
+      if (JSON.stringify(previousValues[key]) !== JSON.stringify(next)) {
+        beforeValues[key] = previousValues[key];
+        afterValues[key] = next;
+      }
+    }
+
+    if (Object.keys(afterValues).length > 0) {
+      await this.audit.recordSafe({
+        module: AuditModule.EMONC,
+        action: AuditAction.UPDATED,
+        actorUserId: actorUserId ?? null,
+        entityType: 'ASSESSMENT',
+        entityId: id,
+        description: 'Assessment updated',
+        beforeValues,
+        afterValues,
+      });
+    }
+
+    return saved;
   }
 
-  async publishAssessment(id: string) {
+  async publishAssessment(id: string, actorUserId?: string | null) {
     const assessment = await this.findAssessmentById(id);
 
     const activeQuestions = await this.questionRepository.count({
@@ -224,10 +287,23 @@ export class AssessmentsService {
 
     assessment.isPublished = true;
 
-    return this.assessmentRepository.save(assessment);
+    const saved = await this.assessmentRepository.save(assessment);
+
+    await this.audit.recordSafe({
+      module: AuditModule.EMONC,
+      action: AuditAction.UPDATED,
+      actorUserId: actorUserId ?? null,
+      entityType: 'ASSESSMENT',
+      entityId: id,
+      description: 'Assessment published',
+      beforeValues: { isPublished: false },
+      afterValues: { isPublished: true },
+    });
+
+    return saved;
   }
 
-  async unpublishAssessment(id: string) {
+  async unpublishAssessment(id: string, actorUserId?: string | null) {
     const assessment = await this.findAssessmentById(id);
 
     const attempts = await this.attemptRepository.count({
@@ -242,14 +318,30 @@ export class AssessmentsService {
 
     assessment.isPublished = false;
 
-    return this.assessmentRepository.save(assessment);
+    const saved = await this.assessmentRepository.save(assessment);
+
+    await this.audit.recordSafe({
+      module: AuditModule.EMONC,
+      action: AuditAction.UPDATED,
+      actorUserId: actorUserId ?? null,
+      entityType: 'ASSESSMENT',
+      entityId: id,
+      description: 'Assessment unpublished',
+      beforeValues: { isPublished: true },
+      afterValues: { isPublished: false },
+    });
+
+    return saved;
   }
 
   // --------------------------------------------------
   // QUESTION MANAGEMENT
   // --------------------------------------------------
 
-  async addQuestion(dto: CreateAssessmentQuestionDto) {
+  async addQuestion(
+    dto: CreateAssessmentQuestionDto,
+    actorUserId?: string | null,
+  ) {
     const assessment = await this.findAssessmentById(dto.assessmentId);
 
     if (assessment.isPublished) {
@@ -269,7 +361,24 @@ export class AssessmentsService {
       isActive: true,
     });
 
-    return this.questionRepository.save(question);
+    const saved = await this.questionRepository.save(question);
+
+    // Never record correct answers or options in the audit trail.
+    await this.audit.recordSafe({
+      module: AuditModule.EMONC,
+      action: AuditAction.CREATED,
+      actorUserId: actorUserId ?? null,
+      entityType: 'ASSESSMENT_QUESTION',
+      entityId: saved.id,
+      description: 'Assessment question added',
+      afterValues: {
+        assessmentId: saved.assessmentId,
+        type: saved.type,
+        points: saved.points,
+      },
+    });
+
+    return saved;
   }
 
   async findAssessmentQuestions(assessmentId: string) {
@@ -294,6 +403,7 @@ export class AssessmentsService {
   async updateQuestion(
     id: string,
     dto: UpdateAssessmentQuestionDto,
+    actorUserId?: string | null,
   ) {
     const question = await this.questionRepository.findOne({
       where: { id },
@@ -329,12 +439,26 @@ export class AssessmentsService {
 
     Object.assign(question, dto);
 
-    return this.toPublicQuestion(
-      await this.questionRepository.save(question),
-    );
+    const savedQuestion = await this.questionRepository.save(question);
+
+    // Field names only: values may include correct answers.
+    await this.audit.recordSafe({
+      module: AuditModule.EMONC,
+      action: AuditAction.UPDATED,
+      actorUserId: actorUserId ?? null,
+      entityType: 'ASSESSMENT_QUESTION',
+      entityId: id,
+      description: 'Assessment question updated',
+      afterValues: {
+        assessmentId: savedQuestion.assessmentId,
+        changedFields: Object.keys(dto),
+      },
+    });
+
+    return this.toPublicQuestion(savedQuestion);
   }
 
-  async removeQuestion(id: string) {
+  async removeQuestion(id: string, actorUserId?: string | null) {
     const question = await this.questionRepository.findOne({
       where: { id },
     });
@@ -358,6 +482,17 @@ export class AssessmentsService {
     question.isActive = false;
 
     await this.questionRepository.save(question);
+
+    await this.audit.recordSafe({
+      module: AuditModule.EMONC,
+      action: AuditAction.DEACTIVATED,
+      actorUserId: actorUserId ?? null,
+      entityType: 'ASSESSMENT_QUESTION',
+      entityId: id,
+      description: 'Assessment question deactivated',
+      beforeValues: { isActive: true },
+      afterValues: { isActive: false },
+    });
 
     return {
       message: 'Assessment question deactivated successfully.',
@@ -472,6 +607,20 @@ export class AssessmentsService {
 
     const savedAttempt =
       await this.attemptRepository.save(attempt);
+
+    await this.audit.recordSafe({
+      module: AuditModule.EMONC,
+      action: AuditAction.CREATED,
+      actorUserId: menteeId,
+      entityType: 'ASSESSMENT_ATTEMPT',
+      entityId: savedAttempt.id,
+      description: 'Assessment attempt started',
+      afterValues: {
+        assessmentId,
+        attemptNumber: savedAttempt.attemptNumber,
+        status: savedAttempt.status,
+      },
+    });
 
     return {
       attempt: savedAttempt,
@@ -607,6 +756,27 @@ export class AssessmentsService {
 
       const savedAttempt =
         await attemptRepository.save(attempt);
+
+      // Commits or rolls back together with the submission.
+      await this.audit.record(
+        {
+          module: AuditModule.EMONC,
+          action: AuditAction.SUBMITTED,
+          actorUserId: menteeId,
+          entityType: 'ASSESSMENT_ATTEMPT',
+          entityId: savedAttempt.id,
+          description: 'Assessment attempt submitted',
+          beforeValues: { status: AttemptStatus.IN_PROGRESS },
+          afterValues: {
+            assessmentId: savedAttempt.assessmentId,
+            attemptNumber: savedAttempt.attemptNumber,
+            score: savedAttempt.score,
+            passMark: savedAttempt.passMark,
+            status: savedAttempt.status,
+          },
+        },
+        manager,
+      );
 
       // Update learning progress only after a passing attempt.
       // This handles both section quizzes and final examinations.

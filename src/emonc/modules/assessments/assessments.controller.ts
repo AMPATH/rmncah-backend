@@ -39,8 +39,11 @@ export class AssessmentsController {
 
   @Post()
   @Roles(SystemModule.EMONC, EmoncRole.PROGRAM_LEAD)
-  createAssessment(@Body() dto: CreateModuleAssessmentDto) {
-    return this.assessmentsService.createAssessment(dto);
+  createAssessment(
+    @Body() dto: CreateModuleAssessmentDto,
+    @Req() req: any,
+  ) {
+    return this.assessmentsService.createAssessment(dto, req.user.id);
   }
 
   @Get()
@@ -64,20 +67,21 @@ export class AssessmentsController {
   updateAssessment(
     @Param('id') id: string,
     @Body() dto: UpdateModuleAssessmentDto,
+    @Req() req: any,
   ) {
-    return this.assessmentsService.updateAssessment(id, dto);
+    return this.assessmentsService.updateAssessment(id, dto, req.user.id);
   }
 
   @Patch(':id/publish')
   @Roles(SystemModule.EMONC, EmoncRole.PROGRAM_LEAD)
-  publishAssessment(@Param('id') id: string) {
-    return this.assessmentsService.publishAssessment(id);
+  publishAssessment(@Param('id') id: string, @Req() req: any) {
+    return this.assessmentsService.publishAssessment(id, req.user.id);
   }
 
   @Patch(':id/unpublish')
   @Roles(SystemModule.EMONC, EmoncRole.PROGRAM_LEAD)
-  unpublishAssessment(@Param('id') id: string) {
-    return this.assessmentsService.unpublishAssessment(id);
+  unpublishAssessment(@Param('id') id: string, @Req() req: any) {
+    return this.assessmentsService.unpublishAssessment(id, req.user.id);
   }
 
   // --------------------------------------------------
@@ -86,8 +90,8 @@ export class AssessmentsController {
 
   @Post('questions')
   @Roles(SystemModule.EMONC, EmoncRole.PROGRAM_LEAD)
-  addQuestion(@Body() dto: CreateAssessmentQuestionDto) {
-    return this.assessmentsService.addQuestion(dto);
+  addQuestion(@Body() dto: CreateAssessmentQuestionDto, @Req() req: any) {
+    return this.assessmentsService.addQuestion(dto, req.user.id);
   }
 
   @Get(':id/questions')
@@ -101,17 +105,19 @@ export class AssessmentsController {
   updateQuestion(
     @Param('questionId') questionId: string,
     @Body() dto: UpdateAssessmentQuestionDto,
+    @Req() req: any,
   ) {
     return this.assessmentsService.updateQuestion(
       questionId,
       dto,
+      req.user.id,
     );
   }
 
   @Delete('questions/:questionId')
   @Roles(SystemModule.EMONC, EmoncRole.PROGRAM_LEAD)
-  removeQuestion(@Param('questionId') questionId: string) {
-    return this.assessmentsService.removeQuestion(questionId);
+  removeQuestion(@Param('questionId') questionId: string, @Req() req: any) {
+    return this.assessmentsService.removeQuestion(questionId, req.user.id);
   }
 
   // --------------------------------------------------

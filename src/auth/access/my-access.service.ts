@@ -4,6 +4,8 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 
 import { UserRoleAssignment } from '../../shared/rbac/user-role-assignments/entities/user-role-assignment.entity.js';
+import { UserPermissionAssignment } from '../../shared/rbac/user-permissions/entities/user-permission-assignment.entity.js';
+import { PermissionEffect } from '../../shared/rbac/enum/permission-effect.enum.js';
 import { SystemModule } from '../../shared/rbac/enum/system-module.enum.js';
 
 import {
@@ -57,6 +59,9 @@ export class MyAccessService {
   constructor(
     @InjectRepository(UserRoleAssignment)
     private readonly roleAssignments: Repository<UserRoleAssignment>,
+
+    @InjectRepository(UserPermissionAssignment)
+    private readonly permissionAssignments: Repository<UserPermissionAssignment>,
   ) {}
 
   async getAccess(userId: string): Promise<MyAccess> {
@@ -178,6 +183,45 @@ export class MyAccessService {
 
       entry.roles.push(accessRole);
       codes.forEach((code) => entry.codes.add(code));
+    }
+
+    // Individual permissions: grants add to a place (or the platform), removals
+    // then take away permissions the roles there give. Same rule as the guard.
+    const individual = await this.permissionAssignments
+      .createQueryBuilder('individual')
+      .innerJoinAndSelect('individual.permission', 'permission')
+      .where('individual.userId = :userId', { userId })
+      .andWhere('individual.revokedAt IS NULL')
+      .andWhere(
+        '(individual.expiresAt IS NULL OR individual.expiresAt > :now)',
+        { now },
+      )
+      .getMany();
+
+    const codesAt = (
+      organizationAssignmentId: string | null,
+      module: SystemModule,
+    ) => {
+      if (organizationAssignmentId === null) {
+        return module === SystemModule.PLATFORM ? platformPermissions : null;
+      }
+      const entry = places.get(organizationAssignmentId);
+      return entry && entry.roles.some((role) => role.module === module)
+        ? entry.codes
+        : null;
+    };
+
+    for (const effect of [PermissionEffect.GRANT, PermissionEffect.REMOVE]) {
+      for (const item of individual) {
+        if ((item.effect ?? PermissionEffect.GRANT) !== effect) continue;
+        const codes = codesAt(
+          item.organizationAssignmentId,
+          item.permission.module,
+        );
+        if (!codes) continue;
+        if (effect === PermissionEffect.GRANT) codes.add(item.permission.code);
+        else codes.delete(item.permission.code);
+      }
     }
 
     return {

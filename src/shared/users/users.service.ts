@@ -36,6 +36,11 @@ import { CreateEmoncMentorMenteeDto } from './dto/create-emonc-mentor-mentee.dto
 import { InvitationsService } from '../invitations/invitations.service.js';
 import { SessionsService } from '../../auth/sessions/sessions.service.js';
 
+import { AuditService } from '../audit/audit.service.js';
+import type { AuditEntry } from '../audit/audit.types.js';
+import { AuditAction } from '../audit/enums/audit-action.enum.js';
+import { AuditModule } from '../audit/enums/audit-module.enum.js';
+
 @Injectable()
 export class UsersService {
   constructor(
@@ -48,6 +53,8 @@ export class UsersService {
 
     private readonly userOrganizationAssignmentsService: UserOrganizationAssignmentsService,
     private readonly userRoleAssignmentsService: UserRoleAssignmentsService,
+
+    private readonly audit: AuditService,
   ) {}
 
   // Create a new user account.
@@ -99,6 +106,23 @@ export class UsersService {
 
     // Save using the transaction-aware repository.
     const user = await repository.save(newUser);
+
+    const createdEntry: AuditEntry = {
+      module: AuditModule.USERS,
+      action: AuditAction.CREATED,
+      actorUserId: createdBy ?? null,
+      entityType: 'USER',
+      entityId: user.id,
+      description: 'User account created',
+      afterValues: { email: user.email, status: user.status },
+    };
+
+    // Inside a caller's transaction the audit row commits with the user.
+    if (manager) {
+      await this.audit.record(createdEntry, manager);
+    } else {
+      await this.audit.recordSafe(createdEntry);
+    }
 
     // Invitations are issued only outside an existing transaction.
     if (!manager && sendInvitation) {
@@ -371,6 +395,7 @@ export class UsersService {
     updateData: UpdateUserDto & {
       status?: AccountStatus;
     },
+    actorUserId?: string | null,
   ): Promise<User> {
     const user = await this.findOne(id);
 
@@ -388,9 +413,57 @@ export class UsersService {
       updateData.email = email;
     }
 
+    const changedFields = Object.keys(updateData).filter(
+      (key) => !['passwordHash', 'password'].includes(key),
+    );
+
+    const currentValues = user as unknown as Record<string, unknown>;
+    const previousValues: Record<string, unknown> = {};
+
+    for (const key of changedFields) {
+      previousValues[key] = currentValues[key] ?? null;
+    }
+
+    const previousStatus = user.status;
+
     Object.assign(user, updateData);
 
-    return this.userRepository.save(user);
+    const saved = await this.userRepository.save(user);
+    const savedValues = saved as unknown as Record<string, unknown>;
+
+    const actualChangedFields = changedFields.filter(
+      (key) =>
+        JSON.stringify(previousValues[key]) !==
+        JSON.stringify(savedValues[key] ?? null),
+    );
+
+    // Keep profile values out of the audit trail. Account status transitions
+    // are safe and useful to retain as explicit before/after values.
+    const statusChanged =
+      actualChangedFields.includes('status') &&
+      previousStatus !== saved.status;
+
+    if (actualChangedFields.length > 0) {
+      await this.audit.recordSafe({
+        module: AuditModule.USERS,
+        action: AuditAction.UPDATED,
+        actorUserId: actorUserId ?? null,
+        entityType: 'USER',
+        entityId: id,
+        description: 'User account updated',
+        ...(statusChanged
+          ? {
+              beforeValues: { status: previousStatus },
+              afterValues: { status: saved.status },
+            }
+          : {}),
+        metadata: {
+          changedFields: actualChangedFields,
+        },
+      });
+    }
+
+    return saved;
   }
 
   // Delete user.
@@ -464,11 +537,25 @@ export class UsersService {
 
       // Set deletedAt using TypeORM's soft-delete mechanism.
       await userRepository.softDelete(id);
+
+      await this.audit.record(
+        {
+          module: AuditModule.USERS,
+          action: AuditAction.DEACTIVATED,
+          actorUserId: deletedBy,
+          entityType: 'USER',
+          entityId: id,
+          description: 'User account deactivated',
+          beforeValues: { status: user.statusBeforeDeletion },
+          afterValues: { status: AccountStatus.DEACTIVATED },
+        },
+        manager,
+      );
     });
   }
 
   // Restore a previously soft-deactivated user account.
-  async restore(id: string): Promise<void> {
+  async restore(id: string, actorUserId?: string | null): Promise<void> {
     await this.dataSource.transaction(async (manager) => {
       const userRepository = manager.getRepository(User);
 
@@ -497,12 +584,28 @@ export class UsersService {
         );
       }
 
+      const restoredStatus = user.statusBeforeDeletion;
+
       // Restore the exact status that existed before deactivation.
       user.status = user.statusBeforeDeletion;
       user.statusBeforeDeletion = null;
       user.deletedBy = null;
 
       await userRepository.recover(user);
+
+      await this.audit.record(
+        {
+          module: AuditModule.USERS,
+          action: AuditAction.RESTORED,
+          actorUserId: actorUserId ?? null,
+          entityType: 'USER',
+          entityId: id,
+          description: 'User account restored',
+          beforeValues: { status: AccountStatus.DEACTIVATED },
+          afterValues: { status: restoredStatus },
+        },
+        manager,
+      );
     });
   }
 }

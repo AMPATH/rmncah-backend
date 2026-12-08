@@ -23,6 +23,10 @@ import { Recommendation } from '../recommendations/entities/recommendation.entit
 import { AssessmentQuestionType } from '../templates/enums/assessment-question.enum.js';
 import { FindingSource, FindingStatus } from './enums/findings.enum.js';
 
+import { AuditService } from '../../../shared/audit/audit.service.js';
+import { AuditAction } from '../../../shared/audit/enums/audit-action.enum.js';
+import { AuditModule } from '../../../shared/audit/enums/audit-module.enum.js';
+
 interface ScoredPart {
   key: string;
   label?: string;
@@ -49,6 +53,8 @@ export class FindingsService {
 
     @InjectRepository(AssessmentResponse)
     private readonly responseRepository: Repository<AssessmentResponse>,
+
+    private readonly audit: AuditService,
   ) {}
 
   // Normalize YES/NO answers.
@@ -216,7 +222,7 @@ export class FindingsService {
 
     // Reconcile automatic findings instead of deleting and recreating them.
     // This preserves finding IDs and prevents recommendation cascade deletion.
-    return this.dataSource.transaction(async (manager) => {
+    const result = await this.dataSource.transaction(async (manager) => {
       const findingRepository = manager.getRepository(Finding);
       const recommendationRepository = manager.getRepository(Recommendation);
 
@@ -298,10 +304,33 @@ export class FindingsService {
         });
       }
 
-      return findingsToSave.length > 0
-        ? findingRepository.save(findingsToSave)
-        : [];
+      const saved =
+        findingsToSave.length > 0
+          ? await findingRepository.save(findingsToSave)
+          : [];
+
+      return { saved, previousCount: existingFindings.length };
     });
+
+    // This runs on every response save, so log only when the count changes.
+    if (result.previousCount !== result.saved.length) {
+      await this.audit.recordSafe({
+        module: AuditModule.EMONC,
+        action: AuditAction.UPDATED,
+        actorUserId: null,
+        entityType: 'FINDING_SET',
+        entityId: sectionId,
+        description: 'Automatic findings regenerated',
+        beforeValues: { automaticFindings: result.previousCount },
+        afterValues: {
+          facilityAssessmentId,
+          sectionId,
+          automaticFindings: result.saved.length,
+        },
+      });
+    }
+
+    return result.saved;
   }
 
   // Create a manual finding.
@@ -384,7 +413,25 @@ export class FindingsService {
       status: FindingStatus.OPEN,
     });
 
-    return this.findingRepository.save(finding);
+    const saved = await this.findingRepository.save(finding);
+
+    await this.audit.recordSafe({
+      module: AuditModule.EMONC,
+      action: AuditAction.CREATED,
+      actorUserId: userId,
+      entityType: 'FINDING',
+      entityId: saved.id,
+      description: 'Finding created',
+      afterValues: {
+        facilityAssessmentId: saved.facilityAssessmentId,
+        sectionId: saved.sectionId,
+        questionId: saved.questionId,
+        source: saved.source,
+        status: saved.status,
+      },
+    });
+
+    return saved;
   }
 
   // Get all findings for an assessment.
@@ -456,6 +503,11 @@ export class FindingsService {
   ): Promise<Finding> {
     const finding = await this.findOne(id, userId, organizationAssignmentId);
 
+    const previous = {
+      title: finding.title,
+      description: finding.description,
+    };
+
     if (dto.title !== undefined) {
       finding.title = dto.title;
     }
@@ -464,7 +516,35 @@ export class FindingsService {
       finding.description = dto.description;
     }
 
-    return this.findingRepository.save(finding);
+    const saved = await this.findingRepository.save(finding);
+
+    const beforeValues: Record<string, unknown> = {};
+    const afterValues: Record<string, unknown> = {};
+
+    if (previous.title !== saved.title) {
+      beforeValues.title = previous.title;
+      afterValues.title = saved.title;
+    }
+
+    if (previous.description !== saved.description) {
+      beforeValues.description = previous.description;
+      afterValues.description = saved.description;
+    }
+
+    if (Object.keys(afterValues).length > 0) {
+      await this.audit.recordSafe({
+        module: AuditModule.EMONC,
+        action: AuditAction.UPDATED,
+        actorUserId: userId,
+        entityType: 'FINDING',
+        entityId: id,
+        description: 'Finding updated',
+        beforeValues,
+        afterValues,
+      });
+    }
+
+    return saved;
   }
 
   // Mark finding as addressed.
@@ -475,8 +555,23 @@ export class FindingsService {
   ): Promise<Finding> {
     const finding = await this.findOne(id, userId, organizationAssignmentId);
 
+    const previousStatus = finding.status;
+
     finding.status = FindingStatus.ADDRESSED;
 
-    return this.findingRepository.save(finding);
+    const saved = await this.findingRepository.save(finding);
+
+    await this.audit.recordSafe({
+      module: AuditModule.EMONC,
+      action: AuditAction.UPDATED,
+      actorUserId: userId,
+      entityType: 'FINDING',
+      entityId: id,
+      description: 'Finding marked as addressed',
+      beforeValues: { status: previousStatus },
+      afterValues: { status: saved.status },
+    });
+
+    return saved;
   }
 }

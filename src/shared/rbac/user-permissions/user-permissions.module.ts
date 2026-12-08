@@ -8,7 +8,6 @@ import { UserOrganizationAssignment } from '../../user-organization-assignments/
 
 import { Permission } from '../permissions/entities/permission.entity.js';
 import { AuthorizationModule } from '../authorization/authorization.module.js';
-import { RbacAuditModule } from '../audit/rbac-audit.module.js';
 
 import { UserPermissionAssignment } from './entities/user-permission-assignment.entity.js';
 import { UserPermissionsController } from './user-permissions.controller.js';
@@ -23,7 +22,6 @@ import { UserPermissionsService } from './user-permissions.service.js';
       UserOrganizationAssignment,
     ]),
     AuthorizationModule,
-    RbacAuditModule,
   ],
   controllers: [UserPermissionsController],
   providers: [UserPermissionsService, JwtAuthGuard],

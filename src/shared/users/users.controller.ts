@@ -222,8 +222,9 @@ export class UsersController {
   update(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() updateUserDto: UpdateUserDto,
+    @Req() request: { user: { id: string } },
   ) {
-    return this.usersService.update(id, updateUserDto);
+    return this.usersService.update(id, updateUserDto, request.user.id);
   }
 
   // Deactivate a user account.
@@ -310,7 +311,10 @@ export class UsersController {
     type: ApiErrorResponseDto,
     description: 'The user account is not in a restorable state.',
   })
-  restore(@Param('id', ParseUUIDPipe) id: string) {
-    return this.usersService.restore(id);
+  restore(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Req() request: { user: { id: string } },
+  ) {
+    return this.usersService.restore(id, request.user.id);
   }
 }

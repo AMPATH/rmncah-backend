@@ -53,8 +53,9 @@ export class MentorsController {
   update(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() updateMentorDto: UpdateMentorDto,
+    @CurrentUser() user: AuthenticatedUser,
   ) {
-    return this.mentorsService.update(id, updateMentorDto);
+    return this.mentorsService.update(id, updateMentorDto, user.id);
   }
 
   @Patch(':id/deactivate')

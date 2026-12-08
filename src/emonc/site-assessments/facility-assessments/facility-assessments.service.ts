@@ -19,6 +19,10 @@ import { FacilityAssessmentStatus } from './enums/facility-assessment.enum.js';
 import { FacilityAssessment } from './entities/facility-assessment.entity/facility-assessment.entity.js';
 import { ScoringService } from '../scoring/scoring.service.js';
 
+import { AuditService } from '../../../shared/audit/audit.service.js';
+import { AuditAction } from '../../../shared/audit/enums/audit-action.enum.js';
+import { AuditModule } from '../../../shared/audit/enums/audit-module.enum.js';
+
 @Injectable()
 export class FacilityAssessmentsService {
   constructor(
@@ -34,6 +38,8 @@ export class FacilityAssessmentsService {
     private readonly scoringService: ScoringService,
 
     private readonly dataSource: DataSource,
+
+    private readonly audit: AuditService,
   ) {}
 
   /**
@@ -149,7 +155,23 @@ export class FacilityAssessmentsService {
       startedAt: new Date(),
     });
 
-    return this.assessmentRepository.save(assessment);
+    const saved = await this.assessmentRepository.save(assessment);
+
+    await this.audit.recordSafe({
+      module: AuditModule.EMONC,
+      action: AuditAction.CREATED,
+      actorUserId: userId,
+      entityType: 'FACILITY_ASSESSMENT',
+      entityId: saved.id,
+      description: 'Facility assessment draft created',
+      afterValues: {
+        facilityId: saved.facilityId,
+        templateId: saved.templateId,
+        status: saved.status,
+      },
+    });
+
+    return saved;
   }
 
   /**
@@ -334,7 +356,33 @@ export class FacilityAssessmentsService {
     assessment.status = FacilityAssessmentStatus.SUBMITTED;
     assessment.submittedAt = new Date();
 
-    const savedAssessment = await this.assessmentRepository.save(assessment);
+    const savedAssessment = await this.dataSource.transaction(
+      async (manager) => {
+        const saved = await manager
+          .getRepository(FacilityAssessment)
+          .save(assessment);
+
+        // Commits or rolls back together with the submission.
+        await this.audit.record(
+          {
+            module: AuditModule.EMONC,
+            action: AuditAction.SUBMITTED,
+            actorUserId: userId,
+            entityType: 'FACILITY_ASSESSMENT',
+            entityId: saved.id,
+            description: 'Facility assessment submitted',
+            beforeValues: { status: FacilityAssessmentStatus.DRAFT },
+            afterValues: {
+              status: saved.status,
+              overallScore: saved.overallScore,
+            },
+          },
+          manager,
+        );
+
+        return saved;
+      },
+    );
 
     return {
       assessment: savedAssessment,

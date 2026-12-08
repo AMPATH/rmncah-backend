@@ -14,6 +14,7 @@ import type { Relation } from 'typeorm';
 import { User } from '../../../users/entities/user.entity.js';
 import { UserOrganizationAssignment } from '../../../user-organization-assignments/entities/user-organization-assignment.entity.js';
 import { Permission } from '../../permissions/entities/permission.entity.js';
+import { PermissionEffect } from '../../enum/permission-effect.enum.js';
 
 @Entity('userPermissionAssignments')
 @Index([
@@ -51,6 +52,14 @@ export class UserPermissionAssignment {
   })
   @JoinColumn({ name: 'organizationAssignmentId' })
   organizationAssignment: Relation<UserOrganizationAssignment> | null;
+
+  // GRANT adds the permission on top of their roles; REMOVE takes away one their roles give.
+  @Column({
+    type: 'enum',
+    enum: PermissionEffect,
+    default: PermissionEffect.GRANT,
+  })
+  effect: PermissionEffect;
 
   @Column({ type: 'varchar', length: 36, nullable: true })
   grantedBy: string | null;

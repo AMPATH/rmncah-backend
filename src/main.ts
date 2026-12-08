@@ -14,6 +14,7 @@ import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 
 import { AppModule, ObserveInstrument } from './app.module.js';
 import { HttpExceptionFilter } from './common/filters/http-exception.filter.js';
+import { auditContextMiddleware } from './shared/audit/audit-context.js';
 import { ApiResponseInterceptor } from './common/interceptors/api-response.interceptor.js';
 
 // Prefer IPv4 to avoid SMTP connection timeouts caused by IPv6 routing.
@@ -25,8 +26,16 @@ async function bootstrap() {
   });
 const httpLogger = new Logger('HTTP');
 
+  // Trust the first proxy hop (nginx / load balancer) so req.ip and the
+  // X-Forwarded-For header are interpreted correctly. Without this, audit
+  // logs would record the proxy's address instead of the real client IP.
+  app.getHttpAdapter().getInstance().set('trust proxy', 1);
+
   // Global API prefix
   app.setGlobalPrefix('api');
+
+  // Lets AuditService attach request id, IP and user agent automatically.
+  app.use(auditContextMiddleware);
 
   // Assign a unique ID to every request and log its outcome.
   app.use((request: Request, response: Response, next: NextFunction) => {

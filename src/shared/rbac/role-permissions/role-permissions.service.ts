@@ -13,7 +13,8 @@ import { Permission } from '../permissions/entities/permission.entity.js';
 
 import { AssignPermissionsDto } from './dto/assign-permissions.dto.js';
 import { ReplacePermissionsDto } from './dto/replace-permissions.dto.js';
-import { RbacAuditService } from '../audit/rbac-audit.service.js';
+import { AuditService } from '../../audit/audit.service.js';
+import { AuditModule } from '../../audit/enums/audit-module.enum.js';
 
 @Injectable()
 export class RolePermissionsService {
@@ -27,7 +28,7 @@ export class RolePermissionsService {
     @InjectRepository(Permission)
     private readonly permissionRepository: Repository<Permission>,
 
-    private readonly audit: RbacAuditService,
+    private readonly audit: AuditService,
   ) {}
 
   /**
@@ -111,6 +112,7 @@ export class RolePermissionsService {
         await this.audit.record(
           {
             actorUserId,
+            module: AuditModule.RBAC,
             action: 'PERMISSIONS_GRANTED',
             entityType: 'ROLE',
             entityId: roleId,
@@ -189,6 +191,7 @@ export class RolePermissionsService {
         await this.audit.record(
           {
             actorUserId,
+            module: AuditModule.RBAC,
             action: 'PERMISSIONS_REPLACED',
             entityType: 'ROLE',
             entityId: roleId,
@@ -234,6 +237,7 @@ export class RolePermissionsService {
       await this.audit.record(
         {
           actorUserId,
+          module: AuditModule.RBAC,
           action: 'PERMISSIONS_REVOKED',
           entityType: 'ROLE',
           entityId: roleId,

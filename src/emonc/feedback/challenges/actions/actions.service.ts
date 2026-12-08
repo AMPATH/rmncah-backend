@@ -23,6 +23,10 @@ import { SubmitChallengeActionDto } from './dto/submit-challenge-action.dto.js';
 
 import { ChallengeActionStatus } from './enums/challenge-action-status.enum.js';
 
+import { AuditService } from '../../../../shared/audit/audit.service.js';
+import { AuditAction } from '../../../../shared/audit/enums/audit-action.enum.js';
+import { AuditModule } from '../../../../shared/audit/enums/audit-module.enum.js';
+
 @Injectable()
 export class ActionsService {
   constructor(
@@ -30,6 +34,8 @@ export class ActionsService {
 
     @InjectRepository(ChallengeAction)
     private readonly actionRepository: Repository<ChallengeAction>,
+
+    private readonly audit: AuditService,
   ) {}
 
   // --------------------------------------------------
@@ -187,7 +193,19 @@ export class ActionsService {
       status: ChallengeActionStatus.PENDING,
     });
 
-    return this.actionRepository.save(action);
+    const saved = await this.actionRepository.save(action);
+
+    await this.audit.recordSafe({
+      module: AuditModule.EMONC,
+      action: AuditAction.CREATED,
+      actorUserId: countyMentorId,
+      entityType: 'CHALLENGE_ACTION',
+      entityId: saved.id,
+      description: 'Challenge action created',
+      afterValues: { challengeId: dto.challengeId, assignedToId: dto.assignedToId },
+    });
+
+    return saved;
   }
 
   // --------------------------------------------------
@@ -290,6 +308,14 @@ export class ActionsService {
       );
     }
 
+    const beforeValues = {
+      assignedToId: action.assignedToId,
+      title: action.title,
+      description: action.description,
+      expectedOutcome: action.expectedOutcome,
+      dueDate: action.dueDate,
+    };
+
     if (dto.assignedToId !== undefined) {
       await this.validateAssignedUser(dto.assignedToId);
       action.assignedToId = dto.assignedToId;
@@ -311,7 +337,26 @@ export class ActionsService {
       action.dueDate = dto.dueDate;
     }
 
-    return this.actionRepository.save(action);
+    const saved = await this.actionRepository.save(action);
+
+    await this.audit.recordSafe({
+      module: AuditModule.EMONC,
+      action: AuditAction.UPDATED,
+      actorUserId: userId,
+      entityType: 'CHALLENGE_ACTION',
+      entityId: actionId,
+      description: 'Challenge action updated',
+      beforeValues,
+      afterValues: {
+        assignedToId: saved.assignedToId,
+        title: saved.title,
+        description: saved.description,
+        expectedOutcome: saved.expectedOutcome,
+        dueDate: saved.dueDate,
+      },
+    });
+
+    return saved;
   }
 
   // --------------------------------------------------
@@ -350,7 +395,19 @@ export class ActionsService {
     action.verifiedById = null;
     action.verifiedAt = null;
 
-    return this.actionRepository.save(action);
+    const saved = await this.actionRepository.save(action);
+
+    await this.audit.recordSafe({
+      module: AuditModule.EMONC,
+      action: AuditAction.SUBMITTED,
+      actorUserId: assignedUserId,
+      entityType: 'CHALLENGE_ACTION',
+      entityId: actionId,
+      description: 'Challenge action submitted for review',
+      afterValues: { completionNotes: dto.completionNotes },
+    });
+
+    return saved;
   }
 
   // --------------------------------------------------
@@ -410,7 +467,22 @@ export class ActionsService {
       action.verifiedAt = null;
     }
 
-    return this.actionRepository.save(action);
+    const saved = await this.actionRepository.save(action);
+
+    await this.audit.recordSafe({
+      module: AuditModule.EMONC,
+      action:
+        status === ChallengeActionStatus.COMPLETED
+          ? AuditAction.APPROVED
+          : AuditAction.REJECTED,
+      actorUserId: countyMentorId,
+      entityType: 'CHALLENGE_ACTION',
+      entityId: actionId,
+      description: 'Challenge action reviewed',
+      afterValues: { status, reviewNotes: reviewNotes?.trim() || null },
+    });
+
+    return saved;
   }
 
   // --------------------------------------------------

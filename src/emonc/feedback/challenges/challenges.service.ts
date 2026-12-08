@@ -36,6 +36,10 @@ import { Feedback } from '../entities/feedback.entity.js';
 import { UserOrganizationAssignment } from '../../../shared/user-organization-assignments/entities/user-organization-assignment.entity.js';
 import { OrganizationLevel } from '../../../shared/user-organization-assignments/enum/organization-level.enum.js';
 
+import { AuditService } from '../../../shared/audit/audit.service.js';
+import { AuditAction } from '../../../shared/audit/enums/audit-action.enum.js';
+import { AuditModule } from '../../../shared/audit/enums/audit-module.enum.js';
+
 @Injectable()
 export class ChallengesService {
   constructor(
@@ -43,6 +47,8 @@ export class ChallengesService {
 
     @InjectRepository(Challenge)
     private readonly challengeRepository: Repository<Challenge>,
+
+    private readonly audit: AuditService,
   ) {}
 
   // --------------------------------------------------
@@ -338,7 +344,19 @@ export class ChallengesService {
       status: ChallengeStatus.REPORTED,
     });
 
-    return this.challengeRepository.save(challenge);
+    const saved = await this.challengeRepository.save(challenge);
+
+    await this.audit.recordSafe({
+      module: AuditModule.EMONC,
+      action: AuditAction.CREATED,
+      actorUserId: userId,
+      entityType: 'CHALLENGE',
+      entityId: saved.id,
+      description: 'Challenge reported',
+      afterValues: { facilityId: dto.facilityId, status: saved.status },
+    });
+
+    return saved;
   }
 
   // --------------------------------------------------
@@ -447,9 +465,24 @@ export class ChallengesService {
       trainingModuleId,
     );
 
+    const beforeValues = { facilityId: challenge.facilityId, status: challenge.status };
+
     Object.assign(challenge, dto);
 
-    return this.challengeRepository.save(challenge);
+    const saved = await this.challengeRepository.save(challenge);
+
+    await this.audit.recordSafe({
+      module: AuditModule.EMONC,
+      action: AuditAction.UPDATED,
+      actorUserId: userId,
+      entityType: 'CHALLENGE',
+      entityId: challengeId,
+      description: 'Challenge updated',
+      beforeValues: { facilityId: beforeValues.facilityId, status: beforeValues.status },
+      afterValues: { facilityId: saved.facilityId, status: saved.status },
+    });
+
+    return saved;
   }
 
   // --------------------------------------------------
@@ -682,6 +715,8 @@ export class ChallengesService {
       countyMentorId,
     );
 
+    const previousStatus = challenge.status;
+
     this.validateStatusTransition(
       challenge.status,
       dto.status,
@@ -714,6 +749,23 @@ export class ChallengesService {
       challenge.resolvedAt = null;
     }
 
-    return this.challengeRepository.save(challenge);
+    const saved = await this.challengeRepository.save(challenge);
+
+    await this.audit.recordSafe({
+      module: AuditModule.EMONC,
+      action: AuditAction.UPDATED,
+      actorUserId: countyMentorId,
+      entityType: 'CHALLENGE',
+      entityId: challengeId,
+      description: 'Challenge reviewed',
+      beforeValues: { status: previousStatus },
+      afterValues: {
+        status: saved.status,
+        reviewNotes: saved.reviewNotes,
+        resolutionSummary: saved.resolutionSummary,
+      },
+    });
+
+    return saved;
   }
 }

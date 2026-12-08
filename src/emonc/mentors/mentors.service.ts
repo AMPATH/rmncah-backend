@@ -13,6 +13,10 @@ import { UpdateMentorDto } from './dto/update-mentor.dto.js';
 import { UsersService } from '../../shared/users/users.service.js';
 import { InvitationsService } from '../../shared/invitations/invitations.service.js';
 
+import { AuditService } from '../../shared/audit/audit.service.js';
+import { AuditAction } from '../../shared/audit/enums/audit-action.enum.js';
+import { AuditModule } from '../../shared/audit/enums/audit-module.enum.js';
+
 import { User } from '../../shared/users/entities/user.entity.js';
 import { UserOrganizationAssignment } from '../../shared/user-organization-assignments/entities/user-organization-assignment.entity.js';
 import { UserRoleAssignment } from '../../shared/rbac/user-role-assignments/entities/user-role-assignment.entity.js';
@@ -28,6 +32,8 @@ export class MentorsService {
     private readonly usersService: UsersService,
     private readonly invitationsService: InvitationsService,
     private readonly dataSource: DataSource,
+
+    private readonly audit: AuditService,
   ) {}
 
   async create(
@@ -179,6 +185,22 @@ export class MentorsService {
         .getRepository(UserRoleAssignment)
         .save(roleAssignment);
 
+      await this.audit.record(
+        {
+          module: AuditModule.EMONC,
+          action: AuditAction.CREATED,
+          actorUserId: createdBy,
+          entityType: 'MENTOR',
+          entityId: newMentor.id,
+          description: 'EMONC mentor account created',
+          afterValues: {
+            facilityId: facility.id,
+            roleId: mentorRole.id,
+          },
+        },
+        manager,
+      );
+
       return newMentor;
     });
 
@@ -211,8 +233,9 @@ export class MentorsService {
   async update(
     id: string,
     updateMentorDto: UpdateMentorDto,
+    actorUserId?: string | null,
   ): Promise<User> {
-    return this.usersService.update(id, updateMentorDto);
+    return this.usersService.update(id, updateMentorDto, actorUserId);
   }
 
   async deactivate(

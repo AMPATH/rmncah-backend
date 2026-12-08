@@ -71,7 +71,7 @@ export class CohortsController {
     @CurrentUser() user: AuthenticatedUser,
   ) {
     await this.cohortsService.assertOwner(id, user.id);
-    return this.cohortsService.update(id, dto);
+    return this.cohortsService.update(id, dto, user.id);
   }
 
   // UPDATE COHORT STATUS
@@ -82,7 +82,7 @@ export class CohortsController {
     @CurrentUser() user: AuthenticatedUser,
   ) {
     await this.cohortsService.assertOwner(id, user.id);
-    return this.cohortsService.updateStatus(id, dto.status);
+    return this.cohortsService.updateStatus(id, dto.status, user.id);
   }
 
   // ADD MENTEE TO COHORT
@@ -114,7 +114,7 @@ export class CohortsController {
     @CurrentUser() user: AuthenticatedUser,
   ) {
     await this.cohortsService.assertOwner(id, user.id);
-    return this.cohortsService.pauseMentee(id, menteeId);
+    return this.cohortsService.pauseMentee(id, menteeId, user.id);
   }
 
   // RESUME A MENTEE'S MEMBERSHIP
@@ -125,7 +125,7 @@ export class CohortsController {
     @CurrentUser() user: AuthenticatedUser,
   ) {
     await this.cohortsService.assertOwner(id, user.id);
-    return this.cohortsService.resumeMentee(id, menteeId);
+    return this.cohortsService.resumeMentee(id, menteeId, user.id);
   }
 
   // REMOVE A MENTEE FROM A COHORT
@@ -136,6 +136,6 @@ export class CohortsController {
     @CurrentUser() user: AuthenticatedUser,
   ) {
     await this.cohortsService.assertOwner(id, user.id);
-    return this.cohortsService.removeMentee(id, menteeId);
+    return this.cohortsService.removeMentee(id, menteeId, user.id);
   }
 }

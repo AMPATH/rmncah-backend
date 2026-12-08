@@ -9,6 +9,7 @@ import { Repository } from 'typeorm';
 import { Permission } from '../permissions/entities/permission.entity.js';
 import { SystemModule } from '../enum/system-module.enum.js';
 import { UserPermissionAssignment } from '../user-permissions/entities/user-permission-assignment.entity.js';
+import { PermissionEffect } from '../enum/permission-effect.enum.js';
 import { RoleScopeType } from '../enum/role-scope-type.enum.js';
 
 const SCOPE_INDEPENDENT_MPDSR_ROLE = 'PCN_COORDINATOR';
@@ -186,8 +187,18 @@ export class AuthorizationService {
       permissionsById.set(permission.id, permission);
     }
 
+    // Individual grants add permissions; individual removals then take away
+    // permissions their roles give, at this place only.
     for (const assignment of directAssignments) {
-      permissionsById.set(assignment.permission.id, assignment.permission);
+      if (assignment.effect !== PermissionEffect.REMOVE) {
+        permissionsById.set(assignment.permission.id, assignment.permission);
+      }
+    }
+
+    for (const assignment of directAssignments) {
+      if (assignment.effect === PermissionEffect.REMOVE) {
+        permissionsById.delete(assignment.permission.id);
+      }
     }
 
     return [...permissionsById.values()];

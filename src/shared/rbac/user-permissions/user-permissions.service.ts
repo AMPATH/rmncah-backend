@@ -14,7 +14,10 @@ import { UserOrganizationAssignment } from '../../user-organization-assignments/
 
 import { Permission } from '../permissions/entities/permission.entity.js';
 import { SystemModule } from '../enum/system-module.enum.js';
-import { RbacAuditService } from '../audit/rbac-audit.service.js';
+import { PermissionEffect } from '../enum/permission-effect.enum.js';
+import { AuditService } from '../../audit/audit.service.js';
+import { AuditModule } from '../../audit/enums/audit-module.enum.js';
+import { AuditAction } from '../../audit/enums/audit-action.enum.js';
 
 import { UserPermissionAssignment } from './entities/user-permission-assignment.entity.js';
 import { GrantUserPermissionDto } from './dto/grant-user-permission.dto.js';
@@ -28,7 +31,7 @@ export class UserPermissionsService {
     @InjectRepository(User)
     private readonly userRepository: Repository<User>,
 
-    private readonly audit: RbacAuditService,
+    private readonly audit: AuditService,
   ) {}
 
   /**
@@ -167,9 +170,12 @@ export class UserPermissionsService {
           );
         }
 
+        const effect = dto.effect ?? PermissionEffect.GRANT;
+
+        // One active record per permission and scope: a grant or a removal.
         if (await existingQuery.getOne()) {
           throw new ConflictException(
-            'The user already has this active individual permission grant in the specified scope.',
+            'The user already has an active individual grant or removal of this permission in the specified scope.',
           );
         }
 
@@ -177,6 +183,7 @@ export class UserPermissionsService {
           userId: dto.userId,
           permissionId: dto.permissionId,
           organizationAssignmentId,
+          effect,
           grantedBy: actorUserId,
           grantedAt: now,
           expiresAt,
@@ -189,7 +196,11 @@ export class UserPermissionsService {
         await this.audit.record(
           {
             actorUserId,
-            action: 'USER_PERMISSION_GRANTED',
+            module: AuditModule.RBAC,
+            action:
+              effect === PermissionEffect.REMOVE
+                ? AuditAction.USER_PERMISSION_REMOVED
+                : AuditAction.USER_PERMISSION_GRANTED,
             entityType: 'USER_PERMISSION_ASSIGNMENT',
             entityId: saved.id,
             details: {
@@ -198,6 +209,7 @@ export class UserPermissionsService {
               permissionCode: permission.code,
               module: permission.module,
               organizationAssignmentId,
+              effect,
               expiresAt: expiresAt?.toISOString() ?? null,
             },
           },
@@ -262,6 +274,7 @@ export class UserPermissionsService {
         await this.audit.record(
           {
             actorUserId,
+            module: AuditModule.RBAC,
             action: 'USER_PERMISSION_REVOKED',
             entityType: 'USER_PERMISSION_ASSIGNMENT',
             entityId: saved.id,

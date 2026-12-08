@@ -9,6 +9,7 @@ import {
   Patch,
   Post,
   UseGuards,
+  Req,
 } from '@nestjs/common';
 
 import { ModuleSectionsService } from './module-sections.service.js';
@@ -35,8 +36,14 @@ export class ModuleSectionsController {
 
   // Create a section under a training module
   @Post()
-  create(@Body() createModuleSectionDto: CreateModuleSectionDto) {
-    return this.moduleSectionsService.create(createModuleSectionDto);
+  create(
+    @Body() createModuleSectionDto: CreateModuleSectionDto,
+    @Req() req: { user?: { id?: string; userId?: string } },
+  ) {
+    return this.moduleSectionsService.create(
+      createModuleSectionDto,
+      req.user?.id ?? req.user?.userId ?? null,
+    );
   }
 
   // Retrieve all sections belonging to a training module
@@ -58,13 +65,21 @@ export class ModuleSectionsController {
   update(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() updateModuleSectionDto: UpdateModuleSectionDto,
+    @Req() req: { user?: { id?: string; userId?: string } },
   ) {
-    return this.moduleSectionsService.update(id, updateModuleSectionDto);
+    return this.moduleSectionsService.update(
+      id,
+      updateModuleSectionDto,
+      req.user?.id ?? req.user?.userId ?? null,
+    );
   }
 
   // Delete a section
   @Delete(':id')
-  remove(@Param('id', ParseUUIDPipe) id: string) {
-    return this.moduleSectionsService.remove(id);
+  remove(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Req() req: { user?: { id?: string; userId?: string } },
+  ) {
+    return this.moduleSectionsService.remove(id, req.user?.id ?? req.user?.userId ?? null);
   }
 }

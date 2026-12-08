@@ -44,7 +44,8 @@ export class InvitationsController {
   @HttpCode(HttpStatus.NO_CONTENT)
   async revoke(
     @Param('id', ParseUUIDPipe) invitationId: string,
+    @CurrentUser() user: AuthenticatedUser,
   ): Promise<void> {
-    await this.invitationsService.revokeInvitation(invitationId);
+    await this.invitationsService.revokeInvitation(invitationId, user.id);
   }
 }

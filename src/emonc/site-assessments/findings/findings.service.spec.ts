@@ -1,5 +1,6 @@
 import { ForbiddenException } from '@nestjs/common';
 import type { DataSource, Repository } from 'typeorm';
+import type { AuditService } from '../../../shared/audit/audit.service.js';
 
 import { FindingsService } from './findings.service.js';
 import { FacilityAssessmentsService } from '../facility-assessments/facility-assessments.service.js';
@@ -59,6 +60,7 @@ describe('FindingsService', () => {
       sectionRepository as unknown as Repository<AssessmentSection>,
       questionRepository as unknown as Repository<AssessmentQuestion>,
       responseRepository as unknown as Repository<AssessmentResponse>,
+    { record: vi.fn(), recordSafe: vi.fn() } as unknown as AuditService,
     );
   });
 

@@ -16,6 +16,10 @@ import { UpdateModuleSectionDto } from './dto/update-module-section.dto.js';
 
 import { TrainingModuleStatus } from '../training-modules/enum/training-module-status.enum.js';
 
+import { AuditService } from '../../../shared/audit/audit.service.js';
+import { AuditAction } from '../../../shared/audit/enums/audit-action.enum.js';
+import { AuditModule } from '../../../shared/audit/enums/audit-module.enum.js';
+
 @Injectable()
 export class ModuleSectionsService {
   constructor(
@@ -24,6 +28,8 @@ export class ModuleSectionsService {
 
     @InjectRepository(TrainingModule)
     private readonly trainingModuleRepository: Repository<TrainingModule>,
+
+    private readonly audit: AuditService,
   ) {}
 
   // Verify that a training module exists
@@ -59,6 +65,7 @@ export class ModuleSectionsService {
   // Create a section under a training module
   async create(
     createModuleSectionDto: CreateModuleSectionDto,
+    actorUserId?: string | null,
   ): Promise<ModuleSection> {
     const { trainingModuleId, ...sectionData } = createModuleSectionDto;
 
@@ -73,7 +80,19 @@ export class ModuleSectionsService {
       isActive: true,
     });
 
-    return this.moduleSectionRepository.save(section);
+    const saved = await this.moduleSectionRepository.save(section);
+
+    await this.audit.recordSafe({
+      module: AuditModule.EMONC,
+      action: AuditAction.CREATED,
+      actorUserId: actorUserId ?? null,
+      entityType: 'MODULE_SECTION',
+      entityId: saved.id,
+      description: 'Module section created',
+      metadata: { trainingModuleId },
+    });
+
+    return saved;
   }
 
   // Retrieve all sections belonging to a training module
@@ -108,6 +127,7 @@ export class ModuleSectionsService {
   async update(
     id: string,
     updateModuleSectionDto: UpdateModuleSectionDto,
+    actorUserId?: string | null,
   ): Promise<ModuleSection> {
     const section = await this.findOne(id);
 
@@ -125,17 +145,66 @@ export class ModuleSectionsService {
       );
     }
 
+    const changedKeys = Object.keys(sectionData);
+    const current = section as unknown as Record<string, unknown>;
+    const previousValues: Record<string, unknown> = {};
+
+    for (const key of changedKeys) {
+      previousValues[key] = current[key] ?? null;
+    }
+
     Object.assign(section, sectionData);
 
-    return this.moduleSectionRepository.save(section);
+    const saved = await this.moduleSectionRepository.save(section);
+
+    const savedValues = saved as unknown as Record<string, unknown>;
+    const beforeValues: Record<string, unknown> = {};
+    const afterValues: Record<string, unknown> = {};
+
+    for (const key of changedKeys) {
+      const next = savedValues[key] ?? null;
+
+      if (JSON.stringify(previousValues[key]) !== JSON.stringify(next)) {
+        beforeValues[key] = previousValues[key];
+        afterValues[key] = next;
+      }
+    }
+
+    if (Object.keys(afterValues).length > 0) {
+      await this.audit.recordSafe({
+        module: AuditModule.EMONC,
+        action: AuditAction.UPDATED,
+        actorUserId: actorUserId ?? null,
+        entityType: 'MODULE_SECTION',
+        entityId: id,
+        description: 'Module section updated',
+        beforeValues,
+        afterValues,
+        metadata: { trainingModuleId: saved.trainingModuleId },
+      });
+    }
+
+    return saved;
   }
 
   // Delete a section
-  async remove(id: string): Promise<void> {
+  async remove(id: string, actorUserId?: string | null): Promise<void> {
     const section = await this.findOne(id);
 
     await this.ensureModuleIsEditable(section.trainingModuleId);
 
+    const trainingModuleId = section.trainingModuleId;
+
     await this.moduleSectionRepository.remove(section);
+
+    await this.audit.recordSafe({
+      module: AuditModule.EMONC,
+      action: AuditAction.DELETED,
+      actorUserId: actorUserId ?? null,
+      entityType: 'MODULE_SECTION',
+      entityId: id,
+      description: 'Module section deleted',
+      metadata: { trainingModuleId },
+    });
   }
 }

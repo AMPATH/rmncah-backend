@@ -21,6 +21,10 @@ import { LearningMaterialQueryDto } from './dto/learning-material-query.dto.js';
 import { LearningMaterialType } from './enums/learning-material-type.enum.js';
 import { TrainingModuleStatus } from '../training-modules/enum/training-module-status.enum.js';
 
+import { AuditService } from '../../../shared/audit/audit.service.js';
+import { AuditAction } from '../../../shared/audit/enums/audit-action.enum.js';
+import { AuditModule } from '../../../shared/audit/enums/audit-module.enum.js';
+
 @Injectable()
 export class LearningMaterialsService {
   constructor(
@@ -29,6 +33,8 @@ export class LearningMaterialsService {
 
     @InjectRepository(ModuleSection)
     private readonly moduleSectionRepository: Repository<ModuleSection>,
+
+    private readonly audit: AuditService,
   ) {}
 
   // Find and validate the parent section
@@ -70,6 +76,7 @@ export class LearningMaterialsService {
   async create(
     createLearningMaterialDto: CreateLearningMaterialDto,
     file?: Express.Multer.File,
+    actorUserId?: string | null,
   ): Promise<LearningMaterial> {
     const { moduleSectionId, ...materialData } =
       createLearningMaterialDto;
@@ -114,7 +121,23 @@ export class LearningMaterialsService {
       isActive: true,
     });
 
-    return this.learningMaterialRepository.save(material);
+    const saved = await this.learningMaterialRepository.save(material);
+
+    await this.audit.recordSafe({
+      module: AuditModule.EMONC,
+      action: AuditAction.CREATED,
+      actorUserId: actorUserId ?? null,
+      entityType: 'LEARNING_MATERIAL',
+      entityId: saved.id,
+      description: 'Learning material created',
+      metadata: {
+        moduleSectionId,
+        type: saved.type,
+        hasUploadedFile: Boolean(file),
+      },
+    });
+
+    return saved;
   }
 
   // Retrieve learning materials belonging to a section
@@ -182,6 +205,7 @@ export class LearningMaterialsService {
     id: string,
     updateLearningMaterialDto: UpdateLearningMaterialDto,
     file?: Express.Multer.File,
+    actorUserId?: string | null,
   ): Promise<LearningMaterial> {
     const material = await this.findOne(id);
 
@@ -213,6 +237,14 @@ export class LearningMaterialsService {
 
     const oldFileUrl = material.fileUrl;
 
+    const changedKeys = Object.keys(updateData);
+    const current = material as unknown as Record<string, unknown>;
+    const previousValues: Record<string, unknown> = {};
+
+    for (const key of changedKeys) {
+      previousValues[key] = current[key] ?? null;
+    }
+
     // Update metadata
     Object.assign(material, updateData);
 
@@ -227,6 +259,33 @@ export class LearningMaterialsService {
     // Save the updated material first
     const updatedMaterial =
       await this.learningMaterialRepository.save(material);
+
+    const savedValues = updatedMaterial as unknown as Record<string, unknown>;
+    const beforeValues: Record<string, unknown> = {};
+    const afterValues: Record<string, unknown> = {};
+
+    for (const key of changedKeys) {
+      const next = savedValues[key] ?? null;
+
+      if (JSON.stringify(previousValues[key]) !== JSON.stringify(next)) {
+        beforeValues[key] = previousValues[key];
+        afterValues[key] = next;
+      }
+    }
+
+    if (Object.keys(afterValues).length > 0 || file) {
+      await this.audit.recordSafe({
+        module: AuditModule.EMONC,
+        action: AuditAction.UPDATED,
+        actorUserId: actorUserId ?? null,
+        entityType: 'LEARNING_MATERIAL',
+        entityId: id,
+        description: 'Learning material updated',
+        beforeValues,
+        afterValues,
+        metadata: { fileReplaced: Boolean(file), moduleSectionId: updatedMaterial.moduleSectionId },
+      });
+    }
 
     // Delete the old file only after successful database save
     if (file && oldFileUrl) {
@@ -272,13 +331,27 @@ export class LearningMaterialsService {
   }
 
   // Delete a learning material
-  async remove(id: string): Promise<void> {
+  async remove(id: string, actorUserId?: string | null): Promise<void> {
     const material = await this.findOne(id);
 
     await this.ensureModuleIsEditable(material.moduleSectionId);
 
+    const removedSectionId = material.moduleSectionId;
+    const removedType = material.type;
+    const removedFileUrl = material.fileUrl;
+
     await this.learningMaterialRepository.remove(material);
 
-    await this.deletePhysicalFile(material.fileUrl);
+    await this.audit.recordSafe({
+      module: AuditModule.EMONC,
+      action: AuditAction.DELETED,
+      actorUserId: actorUserId ?? null,
+      entityType: 'LEARNING_MATERIAL',
+      entityId: id,
+      description: 'Learning material deleted',
+      metadata: { moduleSectionId: removedSectionId, type: removedType },
+    });
+
+    await this.deletePhysicalFile(removedFileUrl);
   }
 }

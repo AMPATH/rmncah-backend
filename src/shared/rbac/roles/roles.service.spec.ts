@@ -8,7 +8,8 @@ import type { DataSource, Repository } from 'typeorm';
 
 import { Role } from './entities/role.entity.js';
 import { RolesService } from './roles.service.js';
-import { RbacAuditService } from '../audit/rbac-audit.service.js';
+import { AuditService } from '../../audit/audit.service.js';
+import { AuditModule } from '../../audit/enums/audit-module.enum.js';
 import { Permission } from '../permissions/entities/permission.entity.js';
 import { RolePermission } from '../role-permissions/entities/role-permission.entity.js';
 import { SystemModule } from '../enum/system-module.enum.js';
@@ -34,7 +35,7 @@ describe('RolesService', () => {
     manager: unknown;
     transaction: ReturnType<typeof vi.fn>;
   };
-  let mockRbacAuditService: { record: ReturnType<typeof vi.fn> };
+  let mockAuditService: { record: ReturnType<typeof vi.fn> };
 
   // Private helpers are stubbed so these tests cover the service's own
   // behaviour (transactions, guards, audit records), not the helper rules.
@@ -77,11 +78,11 @@ describe('RolesService', () => {
         callback(mockManager),
       ),
     };
-    mockRbacAuditService = { record: vi.fn().mockResolvedValue(undefined) };
+    mockAuditService = { record: vi.fn().mockResolvedValue(undefined) };
 
     service = new RolesService(
       mockDataSource as unknown as DataSource,
-      mockRbacAuditService as unknown as RbacAuditService,
+      mockAuditService as unknown as AuditService,
       mockRoleRepository as unknown as Repository<Role>,
     );
 
@@ -215,7 +216,7 @@ describe('RolesService', () => {
       );
 
       expect(mockRoleRepository.save).not.toHaveBeenCalled();
-      expect(mockRbacAuditService.record).not.toHaveBeenCalled();
+      expect(mockAuditService.record).not.toHaveBeenCalled();
     });
 
     it('should create the role, map its permissions and record an audit entry', async () => {
@@ -239,9 +240,10 @@ describe('RolesService', () => {
       expect(mockRolePermissionRepository.save).toHaveBeenCalledWith([
         { roleId: 'role-1', permissionId: 'perm-1' },
       ]);
-      expect(mockRbacAuditService.record).toHaveBeenCalledWith(
+      expect(mockAuditService.record).toHaveBeenCalledWith(
         expect.objectContaining({
           actorUserId: 'admin-1',
+          module: AuditModule.RBAC,
           action: 'ROLE_CREATED',
           entityType: 'ROLE',
           entityId: 'role-1',
@@ -277,7 +279,7 @@ describe('RolesService', () => {
       await service.update('MENTOR', {} as never, 'admin-1');
 
       expect(mockRoleRepository.save).not.toHaveBeenCalled();
-      expect(mockRbacAuditService.record).not.toHaveBeenCalled();
+      expect(mockAuditService.record).not.toHaveBeenCalled();
     });
 
     it('should block scope changes once assignments exist', async () => {
@@ -308,9 +310,10 @@ describe('RolesService', () => {
         expect.objectContaining({ name: 'Senior Mentor' }),
       );
       expect(mockRolePermissionRepository.delete).not.toHaveBeenCalled();
-      expect(mockRbacAuditService.record).toHaveBeenCalledWith(
+      expect(mockAuditService.record).toHaveBeenCalledWith(
         expect.objectContaining({
           actorUserId: 'admin-1',
+          module: AuditModule.RBAC,
           action: 'ROLE_UPDATED',
           entityId: 'role-1',
           details: expect.objectContaining({
@@ -376,7 +379,7 @@ describe('RolesService', () => {
       await service.deactivate('MENTOR', 'admin-1');
 
       expect(mockRoleRepository.save).not.toHaveBeenCalled();
-      expect(mockRbacAuditService.record).not.toHaveBeenCalled();
+      expect(mockAuditService.record).not.toHaveBeenCalled();
     });
 
     it('should deactivate an active role and record it', async () => {
@@ -391,9 +394,10 @@ describe('RolesService', () => {
       expect(mockRoleRepository.save).toHaveBeenCalledWith(
         expect.objectContaining({ id: 'role-1', isActive: false }),
       );
-      expect(mockRbacAuditService.record).toHaveBeenCalledWith(
+      expect(mockAuditService.record).toHaveBeenCalledWith(
         expect.objectContaining({
           actorUserId: 'admin-1',
+          module: AuditModule.RBAC,
           action: 'ROLE_DEACTIVATED',
           entityId: 'role-1',
         }),
@@ -421,7 +425,7 @@ describe('RolesService', () => {
       await service.activate('MENTOR', 'admin-1');
 
       expect(mockRoleRepository.save).not.toHaveBeenCalled();
-      expect(mockRbacAuditService.record).not.toHaveBeenCalled();
+      expect(mockAuditService.record).not.toHaveBeenCalled();
     });
 
     it('should activate an inactive role and record it', async () => {
@@ -436,9 +440,10 @@ describe('RolesService', () => {
       expect(mockRoleRepository.save).toHaveBeenCalledWith(
         expect.objectContaining({ id: 'role-1', isActive: true }),
       );
-      expect(mockRbacAuditService.record).toHaveBeenCalledWith(
+      expect(mockAuditService.record).toHaveBeenCalledWith(
         expect.objectContaining({
           actorUserId: 'admin-1',
+          module: AuditModule.RBAC,
           action: 'ROLE_ACTIVATED',
           entityId: 'role-1',
         }),

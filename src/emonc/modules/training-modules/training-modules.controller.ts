@@ -10,6 +10,7 @@ import {
   Post,
   Query,
   UseGuards,
+  Req,
 } from '@nestjs/common';
 
 import { TrainingModulesService } from './training-modules.service.js';
@@ -36,8 +37,14 @@ export class TrainingModulesController {
 
   // Create a training module
   @Post()
-  create(@Body() createTrainingModuleDto: CreateTrainingModuleDto) {
-    return this.trainingModulesService.create(createTrainingModuleDto);
+  create(
+    @Body() createTrainingModuleDto: CreateTrainingModuleDto,
+    @Req() req: any,
+  ) {
+    return this.trainingModulesService.create(
+      createTrainingModuleDto,
+      req.user?.id ?? req.user?.userId ?? null,
+    );
   }
 
   // Retrieve all training modules
@@ -57,25 +64,30 @@ export class TrainingModulesController {
   update(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() updateTrainingModuleDto: UpdateTrainingModuleDto,
+    @Req() req: any,
   ) {
-    return this.trainingModulesService.update(id, updateTrainingModuleDto);
+    return this.trainingModulesService.update(
+      id,
+      updateTrainingModuleDto,
+      req.user?.id ?? req.user?.userId ?? null,
+    );
   }
 
   // Publish a training module
   @Patch(':id/publish')
-  publish(@Param('id', ParseUUIDPipe) id: string) {
-    return this.trainingModulesService.publish(id);
+  publish(@Param('id', ParseUUIDPipe) id: string, @Req() req: any) {
+    return this.trainingModulesService.publish(id, req.user?.id ?? req.user?.userId ?? null);
   }
 
   // Unpublish a training module
   @Patch(':id/unpublish')
-  unpublish(@Param('id', ParseUUIDPipe) id: string) {
-    return this.trainingModulesService.unpublish(id);
+  unpublish(@Param('id', ParseUUIDPipe) id: string, @Req() req: any) {
+    return this.trainingModulesService.unpublish(id, req.user?.id ?? req.user?.userId ?? null);
   }
 
   // Delete a training module
   @Delete(':id')
-  remove(@Param('id', ParseUUIDPipe) id: string) {
-    return this.trainingModulesService.remove(id);
+  remove(@Param('id', ParseUUIDPipe) id: string, @Req() req: any) {
+    return this.trainingModulesService.remove(id, req.user?.id ?? req.user?.userId ?? null);
   }
 }
