@@ -35,6 +35,10 @@ import { VerifyRecommendationCompletionDto } from './dto/verify-recommendation-c
 import { RecommendationCompletionSubmissionResponseDto } from './dto/responses/recommendation-completion-submission-response.dto.js';
 import { RecommendationActivityResponseDto } from './dto/responses/recommendation-activity-response.dto.js';
 
+import { AuditService } from '../../shared/audit/audit.service.js';
+import { AuditAction } from '../../shared/audit/enums/audit-action.enum.js';
+import { AuditModule } from '../../shared/audit/enums/audit-module.enum.js';
+
 const MAX_EVIDENCE_FILE_SIZE = 10 * 1024 * 1024;
 
 const EVIDENCE_FILE_TYPES = {
@@ -145,6 +149,8 @@ export class RecommendationActivitiesService {
     private readonly casesService: CasesService,
     private readonly recommendationEscalationsService: RecommendationEscalationsService,
     private readonly approvalsService: ApprovalsService,
+
+    private readonly audit: AuditService,
   ) {}
 
   async createActivity(
@@ -383,6 +389,23 @@ export class RecommendationActivitiesService {
 
             await evidenceRepository.save(evidenceRecords);
           }
+
+          await this.audit.record(
+            {
+              module: AuditModule.MPDSR,
+              action: AuditAction.SUBMITTED,
+              actorUserId: userId,
+              entityType: 'RECOMMENDATION_COMPLETION',
+              entityId: saved.id,
+              description: 'MPDSR recommendation completion submitted',
+              afterValues: { status: saved.status },
+              metadata: {
+                assignmentId,
+                evidenceCount: uploadedEvidence.length,
+              },
+            },
+            manager,
+          );
 
           return saved;
         },
@@ -640,7 +663,23 @@ export class RecommendationActivitiesService {
         submission.status = RecommendationCompletionStatus.RETURNED;
         submission.reviewRemarks = remarks;
 
-        return submissionRepository.save(submission);
+        const savedReturn = await submissionRepository.save(submission);
+
+        await this.audit.record(
+          {
+            module: AuditModule.MPDSR,
+            action: AuditAction.REJECTED,
+            actorUserId: userId,
+            entityType: 'RECOMMENDATION_COMPLETION',
+            entityId: savedReturn.id,
+            description: 'MPDSR recommendation completion returned for rework',
+            beforeValues: { status: RecommendationCompletionStatus.PENDING },
+            afterValues: { status: RecommendationCompletionStatus.RETURNED },
+          },
+          manager,
+        );
+
+        return savedReturn;
       }
 
       if (dto.decision !== RecommendationCompletionDecision.VERIFY) {
@@ -652,8 +691,37 @@ export class RecommendationActivitiesService {
 
       const savedSubmission = await submissionRepository.save(submission);
 
+      await this.audit.record(
+        {
+          module: AuditModule.MPDSR,
+          action: AuditAction.APPROVED,
+          actorUserId: userId,
+          entityType: 'RECOMMENDATION_COMPLETION',
+          entityId: savedSubmission.id,
+          description: 'MPDSR recommendation completion verified',
+          beforeValues: { status: RecommendationCompletionStatus.PENDING },
+          afterValues: { status: RecommendationCompletionStatus.VERIFIED },
+        },
+        manager,
+      );
+
+      const previousAssignmentStatus = assignment.status;
       assignment.status = RecommendationAssignmentStatus.COMPLETED;
       await manager.getRepository(CaseRecommendationAssignment).save(assignment);
+
+      await this.audit.record(
+        {
+          module: AuditModule.MPDSR,
+          action: AuditAction.UPDATED,
+          actorUserId: userId,
+          entityType: 'RECOMMENDATION_ASSIGNMENT',
+          entityId: assignment.id,
+          description: 'MPDSR recommendation assignment completed',
+          beforeValues: { status: previousAssignmentStatus },
+          afterValues: { status: RecommendationAssignmentStatus.COMPLETED },
+        },
+        manager,
+      );
 
       await this.recommendationEscalationsService.resolveOverdueForAssignment(
         manager,
