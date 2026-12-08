@@ -25,6 +25,10 @@ import { CaseApproval } from './entities/case-approval.entity.js';
 import { CaseApprovalDecision } from './enums/case-approval.enum.js';
 import { DecideCaseClosureDto } from './dto/decide-case-closure.dto.js';
 
+import { AuditService } from '../../shared/audit/audit.service.js';
+import { AuditAction } from '../../shared/audit/enums/audit-action.enum.js';
+import { AuditModule } from '../../shared/audit/enums/audit-module.enum.js';
+
 const CLOSABLE_STATUSES: CaseStatus[] = [
   CaseStatus.REVIEW_COMPLETED,
   CaseStatus.RESPONSE_IN_PROGRESS,
@@ -50,6 +54,8 @@ export class ApprovalsService {
     private readonly casesService: CasesService,
     private readonly notifications: NotificationsService,
     private readonly recipients: NotificationRecipientsService,
+
+    private readonly audit: AuditService,
   ) {}
 
   /** Checklist the Chair sees before deciding. */
@@ -157,6 +163,19 @@ export class ApprovalsService {
           decidedBy: userId,
           remarks,
         }),
+      );
+
+      await this.audit.record(
+        {
+          module: AuditModule.MPDSR,
+          action: AuditAction.APPROVED,
+          actorUserId: userId,
+          entityType: 'CASE_APPROVAL',
+          entityId: approval.id,
+          description: 'MPDSR case closure approved by Facility Chair',
+          afterValues: { decision: approval.decision, caseId },
+        },
+        manager,
       );
 
       // Same transaction: approval and status change commit together.
