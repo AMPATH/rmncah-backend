@@ -108,6 +108,34 @@ export class User {
   })
   lastLoginAt: Date | null;
 
+  // Failed logins counted inside the current attempt window.
+  @Column({
+    name: 'failedLoginAttempts',
+    type: 'int',
+    unsigned: true,
+    default: 0,
+  })
+  @Exclude()
+  failedLoginAttempts: number;
+
+  // When the most recent failed login happened.
+  @Column({
+    name: 'lastFailedLoginAt',
+    type: 'datetime',
+    nullable: true,
+  })
+  @Exclude()
+  lastFailedLoginAt: Date | null;
+
+  // Logins are refused until this time after too many failed attempts.
+  @Column({
+    name: 'lockedUntil',
+    type: 'datetime',
+    nullable: true,
+  })
+  @Exclude()
+  lockedUntil: Date | null;
+
   // Identifies the user who created this account.
   @Column({
     name: 'createdBy',
@@ -135,6 +163,7 @@ export class User {
     onUpdate: 'CURRENT_TIMESTAMP',
   })
   updatedAt: Date;
+
   // Records the administrator who deactivated this account.
   @Column({
     name: 'deletedBy',

@@ -3,6 +3,7 @@ import { ApiProperty } from '@nestjs/swagger';
 import {
   IsNotEmpty,
   IsString,
+  Length,
   Matches,
   MaxLength,
   MinLength,
@@ -12,12 +13,14 @@ import {
 export class ResetPasswordDto {
   @ApiProperty({
     description: 'Single-use password-reset token received by email.',
-    maxLength: 128,
-    example: 'password-reset-token-placeholder',
+    minLength: 64,
+    maxLength: 64,
+    pattern: '^[a-f0-9]{64}$',
+    example: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
   })
   @IsString()
-  @IsNotEmpty()
-  @MaxLength(128)
+  @Length(64, 64)
+  @Matches(/^[a-f0-9]{64}$/)
   token: string;
 
   @ApiProperty({

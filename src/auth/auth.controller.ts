@@ -1,3 +1,6 @@
+import { SkipThrottle, ThrottlerGuard } from '@nestjs/throttler';
+import type { Request } from 'express';
+
 import {
   Body,
   Controller,
@@ -7,6 +10,7 @@ import {
   HttpStatus,
   Param,
   Post,
+  Req,
   UseGuards,
 } from '@nestjs/common';
 import {
@@ -107,9 +111,21 @@ export class AuthController {
   })
   @Post('login')
   @Public()
+  @SkipThrottle({
+    'invitation-ip': true,
+    'forgot-ip': true,
+    'forgot-email': true,
+    'reset-ip': true,
+    'refresh-ip': true,
+  })
+  @UseGuards(ThrottlerGuard)
   @HttpCode(HttpStatus.OK)
-  login(@Body() loginDto: LoginDto) {
-    return this.authService.login(loginDto);
+  login(@Body() loginDto: LoginDto, @Req() request: Request) {
+    const ipAddress =
+      request.ip || request.socket?.remoteAddress || null;
+    const userAgent = request.get('user-agent')?.slice(0, 500) ?? null;
+
+    return this.authService.login(loginDto, ipAddress, userAgent);
   }
 
   // Accepts an invitation and activates the user's account.
@@ -129,6 +145,15 @@ export class AuthController {
   })
   @Post('accept-invitation')
   @Public()
+  @SkipThrottle({
+    'login-ip': true,
+    'login-email': true,
+    'forgot-ip': true,
+    'forgot-email': true,
+    'reset-ip': true,
+    'refresh-ip': true,
+  })
+  @UseGuards(ThrottlerGuard)
   @HttpCode(HttpStatus.OK)
   acceptInvitation(@Body() acceptInvitationDto: AcceptInvitationDto) {
     return this.authService.acceptInvitation(acceptInvitationDto);
@@ -180,6 +205,14 @@ export class AuthController {
   })
   @Post('forgot-password')
   @Public()
+  @SkipThrottle({
+    'login-ip': true,
+    'login-email': true,
+    'invitation-ip': true,
+    'reset-ip': true,
+    'refresh-ip': true,
+  })
+  @UseGuards(ThrottlerGuard)
   @HttpCode(HttpStatus.OK)
   forgotPassword(@Body() dto: ForgotPasswordDto) {
     return this.passwordResetsService.requestPasswordReset(dto);
@@ -201,6 +234,15 @@ export class AuthController {
   })
   @Post('reset-password')
   @Public()
+  @SkipThrottle({
+    'login-ip': true,
+    'login-email': true,
+    'invitation-ip': true,
+    'forgot-ip': true,
+    'forgot-email': true,
+    'refresh-ip': true,
+  })
+  @UseGuards(ThrottlerGuard)
   @HttpCode(HttpStatus.OK)
   resetPassword(@Body() dto: ResetPasswordDto) {
     return this.passwordResetsService.resetPassword(dto);
@@ -228,6 +270,15 @@ export class AuthController {
   })
   @Post('refresh')
   @Public()
+  @SkipThrottle({
+    'login-ip': true,
+    'login-email': true,
+    'invitation-ip': true,
+    'forgot-ip': true,
+    'forgot-email': true,
+    'reset-ip': true,
+  })
+  @UseGuards(ThrottlerGuard)
   @HttpCode(HttpStatus.OK)
   refresh(@Body() refreshTokenDto: RefreshTokenDto) {
     return this.authService.refresh(refreshTokenDto.refreshToken);

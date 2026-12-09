@@ -56,7 +56,7 @@ export class PasswordResetsService {
   async requestPasswordReset(
     dto: ForgotPasswordDto,
   ): Promise<{ message: string }> {
-    const email = dto.email.toLowerCase();
+    const email = dto.email.trim().toLowerCase();
 
     const token = randomBytes(32).toString('hex');
     const tokenHash = this.hashToken(token);
