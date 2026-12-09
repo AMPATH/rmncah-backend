@@ -3,6 +3,7 @@ import { ApiProperty } from '@nestjs/swagger';
 import {
   IsNotEmpty,
   IsString,
+  Length,
   Matches,
   MaxLength,
   MinLength,
@@ -12,10 +13,14 @@ import {
 export class AcceptInvitationDto {
   @ApiProperty({
     description: 'Single-use invitation token received by the invited user.',
-    example: 'invitation-token-placeholder',
+    minLength: 64,
+    maxLength: 64,
+    pattern: '^[a-f0-9]{64}$',
+    example: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
   })
   @IsString()
-  @IsNotEmpty()
+  @Length(64, 64)
+  @Matches(/^[a-f0-9]{64}$/)
   token: string;
 
   @ApiProperty({
