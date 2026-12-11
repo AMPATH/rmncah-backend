@@ -696,6 +696,28 @@ const permissions = [
     description: 'Record a new assessment attempt.',
     module: SystemModule.EMONC,
   },
+    /*
+   * EMONC - SITE ASSESSMENTS
+   */
+
+  {
+    code: 'emonc.site_assessments.create',
+    name: 'Create Site Assessments',
+    description: 'Create facility site assessment training needs records.',
+    module: SystemModule.EMONC,
+  },
+  {
+    code: 'emonc.site_assessments.read',
+    name: 'View Site Assessments',
+    description: 'View facility site assessment training needs records.',
+    module: SystemModule.EMONC,
+  },
+  {
+    code: 'emonc.site_assessments.update',
+    name: 'Update Site Assessments',
+    description: 'Update and submit facility site assessment training needs records.',
+    module: SystemModule.EMONC,
+  },
 
   /*
    * EMONC - TRAINING SESSIONS
@@ -932,6 +954,9 @@ const rolePermissionMappings: Record<string, string[]> = {
     'emonc.assessments.read',
     'emonc.assessments.update',
     'emonc.assessments.reassess',
+    'emonc.site_assessments.create',
+    'emonc.site_assessments.read',
+    'emonc.site_assessments.update',
     'emonc.sessions.create',
     'emonc.sessions.read',
     'emonc.sessions.update',
