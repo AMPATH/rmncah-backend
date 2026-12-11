@@ -6,7 +6,7 @@ import {
 } from '@nestjs/common';
 
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { DataSource, Repository } from 'typeorm';
 
 import { CommunityUnit } from './entities/community-unit.entity.js';
 
@@ -21,8 +21,7 @@ export class CommunityUnitsService {
     @InjectRepository(CommunityUnit)
     private readonly communityUnitRepository: Repository<CommunityUnit>,
 
-    @InjectRepository(Facility)
-    private readonly facilityRepository: Repository<Facility>,
+    private readonly dataSource: DataSource,
   ) {}
 
   // Detect MySQL duplicate-entry errors.
@@ -45,26 +44,9 @@ export class CommunityUnitsService {
     return driverError.code === 'ER_DUP_ENTRY' || driverError.errno === 1062;
   }
 
-  // Validate that a facility exists and is active.
-  private async validateFacility(facilityId: string) {
-    const facility = await this.facilityRepository.findOne({
-      where: {
-        id: facilityId,
-        isActive: true,
-      },
-    });
-
-    if (!facility) {
-      throw new NotFoundException('Facility not found or is inactive');
-    }
-
-    return facility;
-  }
-
   // CREATE COMMUNITY UNIT
+  // Lock the parent facility before checking its status and inserting the unit.
   async create(dto: CreateCommunityUnitDto) {
-    const facility = await this.validateFacility(dto.facilityId);
-
     const name = dto.name.trim();
     const code = dto.code?.trim() || null;
 
@@ -72,28 +54,42 @@ export class CommunityUnitsService {
       throw new BadRequestException('Community Unit name cannot be empty');
     }
 
-    const existingUnit = await this.communityUnitRepository.findOne({
-      where: {
-        facilityId: facility.id,
-        name,
-      },
-    });
-
-    if (existingUnit) {
-      throw new ConflictException(
-        `Community Unit "${name}" already exists under this facility`,
-      );
-    }
-
-    const communityUnit = this.communityUnitRepository.create({
-      facilityId: facility.id,
-      name,
-      code,
-      isActive: true,
-    });
-
     try {
-      return await this.communityUnitRepository.save(communityUnit);
+      return await this.dataSource.transaction(async (manager) => {
+        const facilityRepository = manager.getRepository(Facility);
+        const communityUnitRepository = manager.getRepository(CommunityUnit);
+
+        const facility = await facilityRepository.findOne({
+          where: { id: dto.facilityId },
+          lock: { mode: 'pessimistic_write' },
+        });
+
+        if (!facility || !facility.isActive) {
+          throw new NotFoundException('Facility not found or is inactive');
+        }
+
+        const existingUnit = await communityUnitRepository.findOne({
+          where: {
+            facilityId: facility.id,
+            name,
+          },
+        });
+
+        if (existingUnit) {
+          throw new ConflictException(
+            `Community Unit "${name}" already exists under this facility`,
+          );
+        }
+
+        const communityUnit = communityUnitRepository.create({
+          facilityId: facility.id,
+          name,
+          code,
+          isActive: true,
+        });
+
+        return communityUnitRepository.save(communityUnit);
+      });
     } catch (error) {
       if (this.isDuplicateEntryError(error)) {
         throw new ConflictException(
@@ -148,6 +144,20 @@ export class CommunityUnitsService {
       );
     }
 
+    // Filter by county through Facility -> SubCounty.
+    if (query.countyId) {
+      queryBuilder.andWhere('county.id = :countyId', {
+        countyId: query.countyId,
+      });
+    }
+
+    // Filter by sub-county through Facility -> SubCounty.
+    if (query.subCountyId) {
+      queryBuilder.andWhere('subCounty.id = :subCountyId', {
+        subCountyId: query.subCountyId,
+      });
+    }
+
     // Filter by facility.
     if (query.facilityId) {
       queryBuilder.andWhere('communityUnit.facilityId = :facilityId', {
@@ -155,10 +165,25 @@ export class CommunityUnitsService {
       });
     }
 
-    // Filter by active status.
-    if (query.isActive !== undefined) {
-      queryBuilder.andWhere('communityUnit.isActive = :isActive', {
-        isActive: query.isActive === 'true',
+    // An explicit status filter is intended for administration and
+    // therefore includes Community Units under inactive facilities too.
+    // Without it, preserve the existing operational default.
+    if (query.status === 'active') {
+      queryBuilder.andWhere('communityUnit.isActive = :unitIsActive', {
+        unitIsActive: true,
+      });
+    } else if (query.status === 'inactive') {
+      queryBuilder.andWhere('communityUnit.isActive = :unitIsActive', {
+        unitIsActive: false,
+      });
+    } else if (query.status !== 'all') {
+      queryBuilder.andWhere('communityUnit.isActive = :unitIsActive', {
+        unitIsActive:
+          query.isActive === undefined ? true : query.isActive === 'true',
+      });
+
+      queryBuilder.andWhere('facility.isActive = :facilityIsActive', {
+        facilityIsActive: true,
       });
     }
 
@@ -197,47 +222,120 @@ export class CommunityUnitsService {
 
   // UPDATE COMMUNITY UNIT
   async update(id: string, dto: UpdateCommunityUnitDto) {
-    const communityUnit = await this.communityUnitRepository.findOne({
-      where: { id },
-    });
-
-    if (!communityUnit) {
-      throw new NotFoundException(`Community Unit with ID ${id} not found`);
-    }
-
-    // Update facility assignment.
-    if (
-      dto.facilityId !== undefined &&
-      dto.facilityId !== communityUnit.facilityId
-    ) {
-      await this.validateFacility(dto.facilityId);
-
-      communityUnit.facilityId = dto.facilityId;
-    }
-
-    // Update Community Unit name.
-    if (dto.name !== undefined) {
-      const name = dto.name.trim();
-
-      if (!name) {
-        throw new BadRequestException('Community Unit name cannot be empty');
-      }
-
-      communityUnit.name = name;
-    }
-
-    // Update Community Unit code.
-    if (dto.code !== undefined) {
-      communityUnit.code = dto.code.trim() || null;
-    }
-
-    // Update operational status.
-    if (dto.isActive !== undefined) {
-      communityUnit.isActive = dto.isActive;
-    }
-
     try {
-      return await this.communityUnitRepository.save(communityUnit);
+      return await this.dataSource.transaction(async (manager) => {
+        const communityUnitRepository = manager.getRepository(CommunityUnit);
+        const facilityRepository = manager.getRepository(Facility);
+
+        // Read the current parent to determine which Facility rows to lock.
+        // This is only a snapshot; the relationship is rechecked after locking.
+        const snapshot = await communityUnitRepository.findOne({
+          where: { id },
+        });
+
+        if (!snapshot) {
+          throw new NotFoundException(
+            `Community Unit with ID ${id} not found`,
+          );
+        }
+
+        const targetFacilityId = dto.facilityId ?? snapshot.facilityId;
+
+        // Always lock old and target parents in a stable order. This matches
+        // the Facility-first locking used by creation, deactivation and import.
+        const facilityIds = [...new Set([
+          snapshot.facilityId,
+          targetFacilityId,
+        ])].sort();
+
+        const lockedFacilities = new Map<string, Facility>();
+
+        for (const facilityId of facilityIds) {
+          const facility = await facilityRepository.findOne({
+            where: { id: facilityId },
+            lock: { mode: 'pessimistic_write' },
+          });
+
+          if (facility) {
+            lockedFacilities.set(facilityId, facility);
+          }
+        }
+
+        const communityUnit = await communityUnitRepository.findOne({
+          where: { id },
+          lock: { mode: 'pessimistic_write' },
+        });
+
+        if (!communityUnit) {
+          throw new NotFoundException(
+            `Community Unit with ID ${id} not found`,
+          );
+        }
+
+        // Another transaction may have moved this unit after the snapshot.
+        // Abort safely rather than updating against an unlocked parent.
+        if (communityUnit.facilityId !== snapshot.facilityId) {
+          throw new ConflictException(
+            'Community Unit facility changed during this update. Please retry.',
+          );
+        }
+
+        const currentFacility = lockedFacilities.get(
+          communityUnit.facilityId,
+        );
+
+        if (!currentFacility) {
+          throw new NotFoundException('Parent facility not found');
+        }
+
+        if (targetFacilityId !== communityUnit.facilityId) {
+          const targetFacility = lockedFacilities.get(targetFacilityId);
+
+          if (!targetFacility || !targetFacility.isActive) {
+            throw new NotFoundException(
+              'Facility not found or is inactive',
+            );
+          }
+
+          communityUnit.facilityId = targetFacility.id;
+        }
+
+        // An inactive parent may retain existing Community Units, but it
+        // must never have a Community Unit activated beneath it.
+        if (dto.isActive === true) {
+          const activationFacility = lockedFacilities.get(
+            communityUnit.facilityId,
+          );
+
+          if (!activationFacility || !activationFacility.isActive) {
+            throw new BadRequestException(
+              'Cannot activate a Community Unit under an inactive facility',
+            );
+          }
+        }
+
+        if (dto.name !== undefined) {
+          const name = dto.name.trim();
+
+          if (!name) {
+            throw new BadRequestException(
+              'Community Unit name cannot be empty',
+            );
+          }
+
+          communityUnit.name = name;
+        }
+
+        if (dto.code !== undefined) {
+          communityUnit.code = dto.code.trim() || null;
+        }
+
+        if (dto.isActive !== undefined) {
+          communityUnit.isActive = dto.isActive;
+        }
+
+        return communityUnitRepository.save(communityUnit);
+      });
     } catch (error) {
       if (this.isDuplicateEntryError(error)) {
         throw new ConflictException(
