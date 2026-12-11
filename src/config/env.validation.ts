@@ -59,6 +59,9 @@ export const envValidationSchema = Joi.object({
   LOGIN_ATTEMPT_WINDOW_MINUTES: Joi.number().integer().min(1).default(15),
   LOGIN_LOCKOUT_MINUTES: Joi.number().integer().min(1).default(15),
 
+  SESSION_IDLE_MINUTES: Joi.number().integer().min(16).default(30),
+  SESSION_MAX_HOURS: Joi.number().integer().min(1).default(12),
+
   // HTTP security
   TRUST_PROXY: Joi.number().integer().min(0).default(0),
   CORS_ORIGINS: Joi.string().optional(),

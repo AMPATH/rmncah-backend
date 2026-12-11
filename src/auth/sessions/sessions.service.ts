@@ -6,7 +6,12 @@ import { DataSource, EntityManager, IsNull, Repository } from 'typeorm';
 import { UserSession } from './entities/user-session.entity.js';
 import { UserSessionRefreshToken } from './entities/user-session-refresh-token.entity.js';
 
-const SESSION_DURATION_DAYS = 7;
+// A session stays valid for this long after its last refresh (idle window).
+// Must be longer than the access-token lifetime (15 minutes).
+const SESSION_IDLE_MINUTES = Number(process.env.SESSION_IDLE_MINUTES ?? 30);
+
+// A session can never be extended beyond this, however active the user is.
+const SESSION_MAX_HOURS = Number(process.env.SESSION_MAX_HOURS ?? 12);
 
 @Injectable()
 export class SessionsService {
@@ -35,7 +40,7 @@ export class SessionsService {
     const refreshToken = this.generateRefreshToken();
 
     const expiresAt = new Date(
-      Date.now() + SESSION_DURATION_DAYS * 24 * 60 * 60 * 1000,
+      Date.now() + SESSION_IDLE_MINUTES * 60 * 1000,
     );
 
     return this.dataSource.transaction(async (manager) => {
@@ -110,6 +115,16 @@ export class SessionsService {
         throw new UnauthorizedException('Invalid refresh token');
       }
 
+      // Slide the expiry forward on each refresh, but never past the absolute cap.
+      const absoluteLimit = new Date(
+        session.createdAt.getTime() + SESSION_MAX_HOURS * 60 * 60 * 1000,
+      );
+      const slidingExpiry = new Date(
+        now.getTime() + SESSION_IDLE_MINUTES * 60 * 1000,
+      );
+      const nextExpiry =
+        slidingExpiry < absoluteLimit ? slidingExpiry : absoluteLimit;
+
       const newRefreshToken = this.generateRefreshToken();
 
       tokenRecord.usedAt = now;
@@ -118,13 +133,14 @@ export class SessionsService {
       const newTokenRecord = tokensRepository.create({
         sessionId: session.id,
         tokenHash: this.hashRefreshToken(newRefreshToken),
-        expiresAt: session.expiresAt,
+        expiresAt: nextExpiry,
         usedAt: null,
       });
 
       await tokensRepository.save(newTokenRecord);
 
       session.lastUsedAt = now;
+      session.expiresAt = nextExpiry;
       await sessionsRepository.save(session);
 
       return {

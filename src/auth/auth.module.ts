@@ -21,8 +21,6 @@ import { SessionsModule } from './sessions/sessions.module.js';
 import { MyAccessService } from './access/my-access.service.js';
 import { UserRoleAssignment } from '../shared/rbac/user-role-assignments/entities/user-role-assignment.entity.js';
 import { UserPermissionAssignment } from '../shared/rbac/user-permissions/entities/user-permission-assignment.entity.js';
-
-
 @Module({
   imports: [
     ThrottlerModule.forRoot(createAuthThrottlerOptions()),

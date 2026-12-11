@@ -25,6 +25,7 @@ import { EmailModule } from './shared/email/email.module.js';
 import { InvitationsModule } from './shared/invitations/invitations.module.js';
 import { FileStorageModule } from './shared/file-storage/file-storage.module.js';
 import { AuditModule } from './shared/audit/audit.module.js';
+import { FacilitiesImportModule } from './facilities-import/facilities-import.module.js';
 
 export const { ObserveModule, ObserveInstrument } = createObserveModule();
 
@@ -63,6 +64,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     RbacModule,
     AuthModule,
     FileStorageModule,
+    FacilitiesImportModule,
   ],
 
   controllers: [AppController],

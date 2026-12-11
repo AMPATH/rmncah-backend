@@ -1,134 +1,1174 @@
 [
   {
-    "name": "TEST Trans Nzoia CHU F01-01",
-    "code": "TEST-TN-CHU-F001-01",
-    "facilityMflCode": "TEST-TN-F001",
-    "isActive": true
+    "name": "Upper kaptega Community Health unit",
+    "facilityMflCode": "14203"
   },
   {
-    "name": "TEST Trans Nzoia CHU F02-01",
-    "code": "TEST-TN-CHU-F002-01",
-    "facilityMflCode": "TEST-TN-F002",
-    "isActive": true
+    "name": "Asali Salama Support Group",
+    "facilityMflCode": "14264"
   },
   {
-    "name": "TEST Trans Nzoia CHU F03-01",
-    "code": "TEST-TN-CHU-F003-01",
-    "facilityMflCode": "TEST-TN-F003",
-    "isActive": true
+    "name": "Bondeni Community Health Unit",
+    "facilityMflCode": "14264"
   },
   {
-    "name": "TEST Trans Nzoia CHU F04-01",
-    "code": "TEST-TN-CHU-F004-01",
-    "facilityMflCode": "TEST-TN-F004",
-    "isActive": true
+    "name": "Kabuyefwe Community Health Unit",
+    "facilityMflCode": "14264"
   },
   {
-    "name": "TEST Trans Nzoia CHU F05-01",
-    "code": "TEST-TN-CHU-F005-01",
-    "facilityMflCode": "TEST-TN-F005",
-    "isActive": true
+    "name": "Milembe Community Health Unit",
+    "facilityMflCode": "14264"
   },
   {
-    "name": "TEST Trans Nzoia CHU F06-01",
-    "code": "TEST-TN-CHU-F006-01",
-    "facilityMflCode": "TEST-TN-F006",
-    "isActive": true
+    "name": "Nakami Community Health Unit",
+    "facilityMflCode": "14264"
   },
   {
-    "name": "TEST Trans Nzoia CHU F06-02",
-    "code": "TEST-TN-CHU-F006-02",
-    "facilityMflCode": "TEST-TN-F006",
-    "isActive": true
+    "name": "Sukura Community Health Unit",
+    "facilityMflCode": "14264"
   },
   {
-    "name": "TEST Trans Nzoia CHU F06-03",
-    "code": "TEST-TN-CHU-F006-03",
-    "facilityMflCode": "TEST-TN-F006",
-    "isActive": true
+    "name": "Amani Community Health Unit",
+    "facilityMflCode": "14332"
   },
   {
-    "name": "TEST Trans Nzoia CHU F07-01",
-    "code": "TEST-TN-CHU-F007-01",
-    "facilityMflCode": "TEST-TN-F007",
-    "isActive": true
+    "name": "Kaptega Lower Community Health Unit",
+    "facilityMflCode": "14332"
   },
   {
-    "name": "TEST Trans Nzoia CHU F07-02",
-    "code": "TEST-TN-CHU-F007-02",
-    "facilityMflCode": "TEST-TN-F007",
-    "isActive": true
+    "name": "Nauyapong Community Health Unit",
+    "facilityMflCode": "14332"
   },
   {
-    "name": "TEST Trans Nzoia CHU F07-03",
-    "code": "TEST-TN-CHU-F007-03",
-    "facilityMflCode": "TEST-TN-F007",
-    "isActive": true
+    "name": "Robinson Community Health unit",
+    "facilityMflCode": "14332"
   },
   {
-    "name": "TEST Trans Nzoia CHU F08-01",
-    "code": "TEST-TN-CHU-F008-01",
-    "facilityMflCode": "TEST-TN-F008",
-    "isActive": true
+    "name": "Twiga Block 1 Community Health Unit",
+    "facilityMflCode": "14332"
   },
   {
-    "name": "TEST Trans Nzoia CHU F08-02",
-    "code": "TEST-TN-CHU-F008-02",
-    "facilityMflCode": "TEST-TN-F008",
-    "isActive": true
+    "name": "Kibuswa Community Health Unit",
+    "facilityMflCode": "14363"
   },
   {
-    "name": "TEST Trans Nzoia CHU F08-03",
-    "code": "TEST-TN-CHU-F008-03",
-    "facilityMflCode": "TEST-TN-F008",
-    "isActive": true
+    "name": "Kuriot Community Health Unit",
+    "facilityMflCode": "14363"
   },
   {
-    "name": "TEST Trans Nzoia CHU F09-01",
-    "code": "TEST-TN-CHU-F009-01",
-    "facilityMflCode": "TEST-TN-F009",
-    "isActive": true
+    "name": "Moiben Community Health Unit",
+    "facilityMflCode": "14363"
   },
   {
-    "name": "TEST Trans Nzoia CHU F09-02",
-    "code": "TEST-TN-CHU-F009-02",
-    "facilityMflCode": "TEST-TN-F009",
-    "isActive": true
+    "name": "Tuigoin Community Health Unit",
+    "facilityMflCode": "14363"
   },
   {
-    "name": "TEST Trans Nzoia CHU F09-03",
-    "code": "TEST-TN-CHU-F009-03",
-    "facilityMflCode": "TEST-TN-F009",
-    "isActive": true
+    "name": "Kachibora Community Health Unit",
+    "facilityMflCode": "14379"
   },
   {
-    "name": "TEST Trans Nzoia CHU F09-04",
-    "code": "TEST-TN-CHU-F009-04",
-    "facilityMflCode": "TEST-TN-F009",
-    "isActive": true
+    "name": "Kiptoi Community Health Unit",
+    "facilityMflCode": "14379"
   },
   {
-    "name": "TEST Trans Nzoia CHU F10-01",
-    "code": "TEST-TN-CHU-F010-01",
-    "facilityMflCode": "TEST-TN-F010",
-    "isActive": true
+    "name": "Noigam Community Health Unit",
+    "facilityMflCode": "14379"
   },
   {
-    "name": "TEST Trans Nzoia CHU F10-02",
-    "code": "TEST-TN-CHU-F010-02",
-    "facilityMflCode": "TEST-TN-F010",
-    "isActive": true
+    "name": "Nzoia Community Health Unit",
+    "facilityMflCode": "14379"
   },
   {
-    "name": "TEST Trans Nzoia CHU F10-03",
-    "code": "TEST-TN-CHU-F010-03",
-    "facilityMflCode": "TEST-TN-F010",
-    "isActive": true
+    "name": "Chepsalei community Health Unit",
+    "facilityMflCode": "14455"
   },
   {
-    "name": "TEST Trans Nzoia CHU F10-04",
-    "code": "TEST-TN-CHU-F010-04",
-    "facilityMflCode": "TEST-TN-F010",
-    "isActive": true
+    "name": "Endebess North Community Health Unit",
+    "facilityMflCode": "14455"
+  },
+  {
+    "name": "Endebess West Community Health Unit",
+    "facilityMflCode": "14455"
+  },
+  {
+    "name": "Kuchek Community Health Unit",
+    "facilityMflCode": "14455"
+  },
+  {
+    "name": "Pamoja Community Unit",
+    "facilityMflCode": "14455"
+  },
+  {
+    "name": "Geta",
+    "facilityMflCode": "14506"
+  },
+  {
+    "name": "Geta Community Health Unit",
+    "facilityMflCode": "14506"
+  },
+  {
+    "name": "Top-Suwerwa",
+    "facilityMflCode": "14506"
+  },
+  {
+    "name": "Gitwamba Community Health Unit",
+    "facilityMflCode": "14512"
+  },
+  {
+    "name": "Museng Community Health Unit",
+    "facilityMflCode": "14512"
+  },
+  {
+    "name": "Sikinwa Community Health Unit",
+    "facilityMflCode": "14512"
+  },
+  {
+    "name": "Kahuho Community Health Unit",
+    "facilityMflCode": "14514"
+  },
+  {
+    "name": "Rafiki Community Health Unit",
+    "facilityMflCode": "14514"
+  },
+  {
+    "name": "Tumaini Community Unit",
+    "facilityMflCode": "14514"
+  },
+  {
+    "name": "Tumaini Sab Community Health Unit",
+    "facilityMflCode": "14514"
+  },
+  {
+    "name": "Matisi Centre Muungano Abc Comunity Unit",
+    "facilityMflCode": "14528"
+  },
+  {
+    "name": "Matisi Corner Community Health Unit",
+    "facilityMflCode": "14528"
+  },
+  {
+    "name": "Muungano Community Health Unit",
+    "facilityMflCode": "14528"
+  },
+  {
+    "name": "Stabicha Community Health Unit",
+    "facilityMflCode": "14528"
+  },
+  {
+    "name": "Emoru Community Health Unit",
+    "facilityMflCode": "14532"
+  },
+  {
+    "name": "Jitegemee Community Unit",
+    "facilityMflCode": "14532"
+  },
+  {
+    "name": "Kimaran Community Health Unit",
+    "facilityMflCode": "14532"
+  },
+  {
+    "name": "kimaran community unit",
+    "facilityMflCode": "14532"
+  },
+  {
+    "name": "Sarura Community Health Unit",
+    "facilityMflCode": "14532"
+  },
+  {
+    "name": "Grassland Community Health Unit",
+    "facilityMflCode": "14536"
+  },
+  {
+    "name": "Kipsongo Community Health Unit",
+    "facilityMflCode": "14536"
+  },
+  {
+    "name": "Lukhuna Community Health Unit",
+    "facilityMflCode": "14536"
+  },
+  {
+    "name": "Chemron Community Health Unit",
+    "facilityMflCode": "14639"
+  },
+  {
+    "name": "Kaibei Community Health Unit",
+    "facilityMflCode": "14639"
+  },
+  {
+    "name": "Kaibei Community Unit",
+    "facilityMflCode": "14639"
+  },
+  {
+    "name": "Salama unit",
+    "facilityMflCode": "14639"
+  },
+  {
+    "name": "Kaisagat Community Health Unit A",
+    "facilityMflCode": "14646"
+  },
+  {
+    "name": "Kaisagat Community Health unit B",
+    "facilityMflCode": "14646"
+  },
+  {
+    "name": "Kaisagat Community Unit",
+    "facilityMflCode": "14646"
+  },
+  {
+    "name": "Kaisagat HCBC Community Health Unit",
+    "facilityMflCode": "14646"
+  },
+  {
+    "name": "Karaus Community Unit A",
+    "facilityMflCode": "14646"
+  },
+  {
+    "name": "Makhonge Community Health Unit",
+    "facilityMflCode": "14646"
+  },
+  {
+    "name": "Kapkoi B Community Health Unit",
+    "facilityMflCode": "14720"
+  },
+  {
+    "name": "Kapkoi Community Health Unit",
+    "facilityMflCode": "14720"
+  },
+  {
+    "name": "Kapkoi Community Unit A",
+    "facilityMflCode": "14720"
+  },
+  {
+    "name": "Kapkoi Community Unit B",
+    "facilityMflCode": "14720"
+  },
+  {
+    "name": "Kapkoi Muungano Community Unit",
+    "facilityMflCode": "14720"
+  },
+  {
+    "name": "Kapomboi Community Unit",
+    "facilityMflCode": "14720"
+  },
+  {
+    "name": "Botwa Community Health Unit",
+    "facilityMflCode": "14734"
+  },
+  {
+    "name": "Chisare Community Unit",
+    "facilityMflCode": "14734"
+  },
+  {
+    "name": "Kaplamai Community Health Unit",
+    "facilityMflCode": "14734"
+  },
+  {
+    "name": "Karara Community Health Unit",
+    "facilityMflCode": "14734"
+  },
+  {
+    "name": "Nyakinywa Community Health Unit",
+    "facilityMflCode": "14734"
+  },
+  {
+    "name": "Sibanga Community Health Unit",
+    "facilityMflCode": "14734"
+  },
+  {
+    "name": "Kapolet 1 Community Unit",
+    "facilityMflCode": "14753"
+  },
+  {
+    "name": "Kirita Community Health Unit",
+    "facilityMflCode": "14753"
+  },
+  {
+    "name": "Lower Kabolet Community Health Unit",
+    "facilityMflCode": "14753"
+  },
+  {
+    "name": "Munyaka Community Health Unit",
+    "facilityMflCode": "14753"
+  },
+  {
+    "name": "Kalizena Community Unit",
+    "facilityMflCode": "14762"
+  },
+  {
+    "name": "Kapsitwet Community Health Unit A",
+    "facilityMflCode": "14762"
+  },
+  {
+    "name": "Kapsitwet Community Health Unit B",
+    "facilityMflCode": "14762"
+  },
+  {
+    "name": "kapsitwet community unit",
+    "facilityMflCode": "14762"
+  },
+  {
+    "name": "Liyavo Community Health Unit",
+    "facilityMflCode": "14762"
+  },
+  {
+    "name": "Basale Community Health Unit",
+    "facilityMflCode": "14877"
+  },
+  {
+    "name": "Chesitia Community Health Unit",
+    "facilityMflCode": "14877"
+  },
+  {
+    "name": "Milimani Community Unit",
+    "facilityMflCode": "14877"
+  },
+  {
+    "name": "Mlimani Community Health Unit",
+    "facilityMflCode": "14877"
+  },
+  {
+    "name": "Nalulingo community Health Unit",
+    "facilityMflCode": "14877"
+  },
+  {
+    "name": "Kipkeikei Community Health Unit",
+    "facilityMflCode": "14895"
+  },
+  {
+    "name": "Lokiriama Community Health Unit",
+    "facilityMflCode": "14946"
+  },
+  {
+    "name": "Marambach Community Health Unit",
+    "facilityMflCode": "14946"
+  },
+  {
+    "name": "Nakhosi Community Health Unit",
+    "facilityMflCode": "14946"
+  },
+  {
+    "name": "Phase 3 Community Health Unit",
+    "facilityMflCode": "14946"
+  },
+  {
+    "name": "Sinendet Community Health Unit",
+    "facilityMflCode": "14946"
+  },
+  {
+    "name": "Wesakulila Community Health Unit",
+    "facilityMflCode": "14946"
+  },
+  {
+    "name": "Bahati Community Health Unit",
+    "facilityMflCode": "14947"
+  },
+  {
+    "name": "Forest Community Health Unit",
+    "facilityMflCode": "14947"
+  },
+  {
+    "name": "Gatua Community Health Unit",
+    "facilityMflCode": "14947"
+  },
+  {
+    "name": "Gatua CU",
+    "facilityMflCode": "14947"
+  },
+  {
+    "name": "Kibomet Community Health Unit",
+    "facilityMflCode": "14947"
+  },
+  {
+    "name": "Kimoson Community Health Unit",
+    "facilityMflCode": "14947"
+  },
+  {
+    "name": "Meru Farm Community Health Unit",
+    "facilityMflCode": "14947"
+  },
+  {
+    "name": "Naisambu Community Health Unit",
+    "facilityMflCode": "14947"
+  },
+  {
+    "name": "Showground Community Health Unit",
+    "facilityMflCode": "14947"
+  },
+  {
+    "name": "Kobos Sabwani Community Health Unit",
+    "facilityMflCode": "14958"
+  },
+  {
+    "name": "Koboss Home Based Care AIDS Programme",
+    "facilityMflCode": "14958"
+  },
+  {
+    "name": "Umoja Community Health Unit",
+    "facilityMflCode": "14958"
+  },
+  {
+    "name": "Zea Community Health Unit A",
+    "facilityMflCode": "14958"
+  },
+  {
+    "name": "Zea Community Health Unit B",
+    "facilityMflCode": "14958"
+  },
+  {
+    "name": "Catholic Diocese of Kitale Kwanza Health Centre",
+    "facilityMflCode": "15003"
+  },
+  {
+    "name": "Gidea Community Health Unit",
+    "facilityMflCode": "15003"
+  },
+  {
+    "name": "Korosiot Community Health Unit",
+    "facilityMflCode": "15003"
+  },
+  {
+    "name": "Kwanza Community Health Unit",
+    "facilityMflCode": "15003"
+  },
+  {
+    "name": "Lunyu Community Health Unit",
+    "facilityMflCode": "15003"
+  },
+  {
+    "name": "LUNYU COMMUNITY UNIT",
+    "facilityMflCode": "15003"
+  },
+  {
+    "name": "Miteitei Community Health Unit",
+    "facilityMflCode": "15003"
+  },
+  {
+    "name": "Lukhome Community Health Unit",
+    "facilityMflCode": "15101"
+  },
+  {
+    "name": "Mwitha Community Health Unit",
+    "facilityMflCode": "15101"
+  },
+  {
+    "name": "Olekesem Community Health Unit",
+    "facilityMflCode": "15101"
+  },
+  {
+    "name": "Olkesem Community Health Unit",
+    "facilityMflCode": "15101"
+  },
+  {
+    "name": "Gidea Community Unit",
+    "facilityMflCode": "15131"
+  },
+  {
+    "name": "Maridadi Community Health Unit",
+    "facilityMflCode": "15131"
+  },
+  {
+    "name": "Alma Community Health Unit",
+    "facilityMflCode": "15234"
+  },
+  {
+    "name": "Hututu Mukenya Community Health Unit",
+    "facilityMflCode": "15234"
+  },
+  {
+    "name": "Kipsingori Community Health Unit",
+    "facilityMflCode": "15234"
+  },
+  {
+    "name": "Mateket Community Health Unit",
+    "facilityMflCode": "15234"
+  },
+  {
+    "name": "Motosiet Community Health Unit",
+    "facilityMflCode": "15234"
+  },
+  {
+    "name": "Sinoko Community Health Unit",
+    "facilityMflCode": "15234"
+  },
+  {
+    "name": "Velos Community Health Unit",
+    "facilityMflCode": "15234"
+  },
+  {
+    "name": "Tulwop Kesis Community Health Unit",
+    "facilityMflCode": "15240"
+  },
+  {
+    "name": "Karara Community health Unit",
+    "facilityMflCode": "15381"
+  },
+  {
+    "name": "Nzoia Community Health Unit",
+    "facilityMflCode": "15381"
+  },
+  {
+    "name": "Tunen Community Health Unit",
+    "facilityMflCode": "15381"
+  },
+  {
+    "name": "Makutano Community Health Unit 1",
+    "facilityMflCode": "15458"
+  },
+  {
+    "name": "Chebukaka Community Health Unit",
+    "facilityMflCode": "15508"
+  },
+  {
+    "name": "Kapretwa Community Health Unit",
+    "facilityMflCode": "15508"
+  },
+  {
+    "name": "Khaoya Community Health Unit",
+    "facilityMflCode": "15508"
+  },
+  {
+    "name": "Muroki Community Health Unit",
+    "facilityMflCode": "15508"
+  },
+  {
+    "name": "Proposed Community Unit",
+    "facilityMflCode": "15508"
+  },
+  {
+    "name": "Sukwo Community Health Unit",
+    "facilityMflCode": "15508"
+  },
+  {
+    "name": "Kapterit Community Health Unit",
+    "facilityMflCode": "15692"
+  },
+  {
+    "name": "Kaptumbo Community Health Unit",
+    "facilityMflCode": "15692"
+  },
+  {
+    "name": "Karavan Community Health Unit",
+    "facilityMflCode": "15734"
+  },
+  {
+    "name": "Masaba Community Health Unit",
+    "facilityMflCode": "15734"
+  },
+  {
+    "name": "Matano Community Health Unit",
+    "facilityMflCode": "15734"
+  },
+  {
+    "name": "Matecha Community Health Unit",
+    "facilityMflCode": "15734"
+  },
+  {
+    "name": "Shauri Moyo Community Health Unit",
+    "facilityMflCode": "15734"
+  },
+  {
+    "name": "Mitambo Community Centre",
+    "facilityMflCode": "15747"
+  },
+  {
+    "name": "Mitambo Community Health Unit",
+    "facilityMflCode": "15747"
+  },
+  {
+    "name": "Nyabomo Community Health Unit",
+    "facilityMflCode": "15747"
+  },
+  {
+    "name": "Nyabomo Community Unit",
+    "facilityMflCode": "15747"
+  },
+  {
+    "name": "Sang'alo Community Health Unit",
+    "facilityMflCode": "15747"
+  },
+  {
+    "name": "Wamuini Community Health Unit",
+    "facilityMflCode": "15747"
+  },
+  {
+    "name": "Chalicha Community Health Unit",
+    "facilityMflCode": "15777"
+  },
+  {
+    "name": "Kabuyefwe Kim Community Health Unit",
+    "facilityMflCode": "15777"
+  },
+  {
+    "name": "Matisi Community Health Unit",
+    "facilityMflCode": "15777"
+  },
+  {
+    "name": "Weonia Community Health Unit",
+    "facilityMflCode": "15777"
+  },
+  {
+    "name": "Aruba Community Health Unit",
+    "facilityMflCode": "15783"
+  },
+  {
+    "name": "Ekegoro Community Health Unit",
+    "facilityMflCode": "15783"
+  },
+  {
+    "name": "Kesegon Community Health Unit",
+    "facilityMflCode": "15783"
+  },
+  {
+    "name": "Tumaini Community Health Unit",
+    "facilityMflCode": "15783"
+  },
+  {
+    "name": "Wiyeta Community Health Unit",
+    "facilityMflCode": "15783"
+  },
+  {
+    "name": "Bikeke Community Health Unit",
+    "facilityMflCode": "16361"
+  },
+  {
+    "name": "Machungwa Community Health Unit",
+    "facilityMflCode": "16361"
+  },
+  {
+    "name": "Nyakinywa Community Health Unit",
+    "facilityMflCode": "16361"
+  },
+  {
+    "name": "Sango Community Health Unit",
+    "facilityMflCode": "16361"
+  },
+  {
+    "name": "Baraton Community Health Unit",
+    "facilityMflCode": "16362"
+  },
+  {
+    "name": "Big Tree Community Health Unit",
+    "facilityMflCode": "16362"
+  },
+  {
+    "name": "Kananachi Community Health Unit",
+    "facilityMflCode": "16362"
+  },
+  {
+    "name": "Mbai Community Health Unit",
+    "facilityMflCode": "16362"
+  },
+  {
+    "name": "Mitoto Community Health Unit",
+    "facilityMflCode": "16362"
+  },
+  {
+    "name": "Muthangare Community Health Unit",
+    "facilityMflCode": "16362"
+  },
+  {
+    "name": "Nakwangwa Community Health Unit",
+    "facilityMflCode": "16362"
+  },
+  {
+    "name": "Nyakawa Community Health Unit",
+    "facilityMflCode": "16362"
+  },
+  {
+    "name": "Wekhonye Community Health Unit",
+    "facilityMflCode": "16362"
+  },
+  {
+    "name": "Konoin Community Health Unit",
+    "facilityMflCode": "16364"
+  },
+  {
+    "name": "Matunda Community Health Unit",
+    "facilityMflCode": "16364"
+  },
+  {
+    "name": "Matunda Community Unit",
+    "facilityMflCode": "16364"
+  },
+  {
+    "name": "Mungavi Community Health Unit",
+    "facilityMflCode": "16364"
+  },
+  {
+    "name": "Nabunga Community Health Unit",
+    "facilityMflCode": "16364"
+  },
+  {
+    "name": "Nyasi Community Health Unit",
+    "facilityMflCode": "16364"
+  },
+  {
+    "name": "Sabata Community Health Unit",
+    "facilityMflCode": "16364"
+  },
+  {
+    "name": "Betreme Support Group",
+    "facilityMflCode": "16692"
+  },
+  {
+    "name": "Milimani Community Health Unit",
+    "facilityMflCode": "16695"
+  },
+  {
+    "name": "Top Suwerwa Community Health Unit",
+    "facilityMflCode": "16695"
+  },
+  {
+    "name": "Chematich Community Health Unit",
+    "facilityMflCode": "17027"
+  },
+  {
+    "name": "Chepkoiyo Community health Unit",
+    "facilityMflCode": "17027"
+  },
+  {
+    "name": "Chepkoyo Community Health Unit",
+    "facilityMflCode": "17027"
+  },
+  {
+    "name": "Nairobi Community Health Unit",
+    "facilityMflCode": "17027"
+  },
+  {
+    "name": "Ngorera Community Health Unit",
+    "facilityMflCode": "17027"
+  },
+  {
+    "name": "Surungai Community Health Unit",
+    "facilityMflCode": "17027"
+  },
+  {
+    "name": "Taito Community Health Unit",
+    "facilityMflCode": "17027"
+  },
+  {
+    "name": "Kimuri Community Health Unit",
+    "facilityMflCode": "17028"
+  },
+  {
+    "name": "Michai Community Health Unit",
+    "facilityMflCode": "17028"
+  },
+  {
+    "name": "Namanjalala Community Health Unit 1",
+    "facilityMflCode": "17994"
+  },
+  {
+    "name": "Namanjalala Community Health Unit 2",
+    "facilityMflCode": "17994"
+  },
+  {
+    "name": "Namanjalala Community Health Unit 3",
+    "facilityMflCode": "17994"
+  },
+  {
+    "name": "Namanjalala Community Health Unit 4",
+    "facilityMflCode": "17994"
+  },
+  {
+    "name": "Namanjalala Community Health Unit 5",
+    "facilityMflCode": "17994"
+  },
+  {
+    "name": "Namanjalala Community Health Unit 6",
+    "facilityMflCode": "17994"
+  },
+  {
+    "name": "Namanjalala Community Partnership",
+    "facilityMflCode": "17994"
+  },
+  {
+    "name": "Namanjalala I Community Health Unit",
+    "facilityMflCode": "17994"
+  },
+  {
+    "name": "Namanjalala Ii Community Health Unit",
+    "facilityMflCode": "17994"
+  },
+  {
+    "name": "Namanjalala Iii Community Unit",
+    "facilityMflCode": "17994"
+  },
+  {
+    "name": "Namanjalala Iv Community Unit",
+    "facilityMflCode": "17994"
+  },
+  {
+    "name": "Kaitabos Community Unit",
+    "facilityMflCode": "18216"
+  },
+  {
+    "name": "Kapsetai Community Health Unit",
+    "facilityMflCode": "18216"
+  },
+  {
+    "name": "Koitabos Community Health unit",
+    "facilityMflCode": "18216"
+  },
+  {
+    "name": "Matisi Corner Community Unit",
+    "facilityMflCode": "18515"
+  },
+  {
+    "name": "Airport Community Health Unit",
+    "facilityMflCode": "18532"
+  },
+  {
+    "name": "Lessos Community Health Unit A",
+    "facilityMflCode": "18532"
+  },
+  {
+    "name": "Lessos Community Health Unit B",
+    "facilityMflCode": "18532"
+  },
+  {
+    "name": "Makunga Community Health Unit",
+    "facilityMflCode": "18532"
+  },
+  {
+    "name": "Huruma Community Health Unit",
+    "facilityMflCode": "18752"
+  },
+  {
+    "name": "Jericho Community Health Unit",
+    "facilityMflCode": "18752"
+  },
+  {
+    "name": "Kaloleni Community Health Unit",
+    "facilityMflCode": "18752"
+  },
+  {
+    "name": "Miti Moja Community Health Unit",
+    "facilityMflCode": "18752"
+  },
+  {
+    "name": "Usafi Community Health Unit",
+    "facilityMflCode": "18752"
+  },
+  {
+    "name": "Biribiriet Community Health Unit",
+    "facilityMflCode": "18835"
+  },
+  {
+    "name": "Cheptandan Community Health unit",
+    "facilityMflCode": "19750"
+  },
+  {
+    "name": "Mutua Community Health Unit",
+    "facilityMflCode": "19751"
+  },
+  {
+    "name": "Mutua Community Unit",
+    "facilityMflCode": "19751"
+  },
+  {
+    "name": "Keiyo Community Health Unit",
+    "facilityMflCode": "19752"
+  },
+  {
+    "name": "keiyo community units",
+    "facilityMflCode": "19752"
+  },
+  {
+    "name": "Luuya Community Health Unit",
+    "facilityMflCode": "19752"
+  },
+  {
+    "name": "Bwayi Community Health Unit A",
+    "facilityMflCode": "19756"
+  },
+  {
+    "name": "Bwayi Community Health Unit B",
+    "facilityMflCode": "19756"
+  },
+  {
+    "name": "Sarura Community Health Unit",
+    "facilityMflCode": "19756"
+  },
+  {
+    "name": "Maili Saba Community Unit",
+    "facilityMflCode": "20002"
+  },
+  {
+    "name": "Nabikoto Community Health Unit",
+    "facilityMflCode": "20002"
+  },
+  {
+    "name": "Toro Community Health Unit",
+    "facilityMflCode": "20002"
+  },
+  {
+    "name": "Toro Community Unit",
+    "facilityMflCode": "20002"
+  },
+  {
+    "name": "Wehoya Community Health Unit",
+    "facilityMflCode": "20002"
+  },
+  {
+    "name": "Wehoya community health unit 2",
+    "facilityMflCode": "20002"
+  },
+  {
+    "name": "Munasa Community Health Unit",
+    "facilityMflCode": "20162"
+  },
+  {
+    "name": "Sikhendu Community Health Unit",
+    "facilityMflCode": "20162"
+  },
+  {
+    "name": "Ngonyek Community Health Unit",
+    "facilityMflCode": "21965"
+  },
+  {
+    "name": "Kibormos Community Health Unit",
+    "facilityMflCode": "22340"
+  },
+  {
+    "name": "Mwalimu Estate Community Health Unit",
+    "facilityMflCode": "22340"
+  },
+  {
+    "name": "Waitaluk Community Health Unit",
+    "facilityMflCode": "22340"
+  },
+  {
+    "name": "Kahuho Community Health Unit",
+    "facilityMflCode": "22341"
+  },
+  {
+    "name": "Kahuho unit",
+    "facilityMflCode": "22341"
+  },
+  {
+    "name": "Namgoi Community Health Unit",
+    "facilityMflCode": "22341"
+  },
+  {
+    "name": "Kabolet Community Health Unit",
+    "facilityMflCode": "22528"
+  },
+  {
+    "name": "Kolongolo Community Health Unit B",
+    "facilityMflCode": "22545"
+  },
+  {
+    "name": "Kiptuimet Community Health Unit",
+    "facilityMflCode": "22546"
+  },
+  {
+    "name": "Kapomboi Community Health Unit",
+    "facilityMflCode": "22547"
+  },
+  {
+    "name": "Kapomboi Community Unit",
+    "facilityMflCode": "22547"
+  },
+  {
+    "name": "Soymining Community Health Unit",
+    "facilityMflCode": "22548"
+  },
+  {
+    "name": "Karaus Community Health Unit",
+    "facilityMflCode": "22549"
+  },
+  {
+    "name": "Karaus Community Health Unit A",
+    "facilityMflCode": "22549"
+  },
+  {
+    "name": "Karaus Community Health Unit B",
+    "facilityMflCode": "22549"
+  },
+  {
+    "name": "Sarura Community Health Unit",
+    "facilityMflCode": "22550"
+  },
+  {
+    "name": "Kapkarwa Community Health Unit",
+    "facilityMflCode": "22567"
+  },
+  {
+    "name": "Koronga Community Health Unit",
+    "facilityMflCode": "22568"
+  },
+  {
+    "name": "Twiga block 2 Community Health Unit",
+    "facilityMflCode": "22568"
+  },
+  {
+    "name": "Matumbei Community Health unit",
+    "facilityMflCode": "22569"
+  },
+  {
+    "name": "MATUMBEI UNIT",
+    "facilityMflCode": "22569"
+  },
+  {
+    "name": "Endebess South Community Health Unit",
+    "facilityMflCode": "22570"
+  },
+  {
+    "name": "Salama Community Health Unit",
+    "facilityMflCode": "22571"
+  },
+  {
+    "name": "Kiptogot Community Health Unit",
+    "facilityMflCode": "22575"
+  },
+  {
+    "name": "Kiptogot Community Unit",
+    "facilityMflCode": "22575"
+  },
+  {
+    "name": "Nabeki Community Health Unit",
+    "facilityMflCode": "22576"
+  },
+  {
+    "name": "Kapsigilai Community Health Unit",
+    "facilityMflCode": "22583"
+  },
+  {
+    "name": "Cheptobot Community Health Unit",
+    "facilityMflCode": "22591"
+  },
+  {
+    "name": "Aruba Community Health Unit",
+    "facilityMflCode": "22594"
+  },
+  {
+    "name": "Rafiki Community Unit",
+    "facilityMflCode": "22624"
+  },
+  {
+    "name": "Siuna Community Health Unit",
+    "facilityMflCode": "22624"
+  },
+  {
+    "name": "Chemichemi Community Health Unit",
+    "facilityMflCode": "22626"
+  },
+  {
+    "name": "Ngobolele Community Health Unit",
+    "facilityMflCode": "22626"
+  },
+  {
+    "name": "Koykoy Community Health Unit",
+    "facilityMflCode": "22628"
+  },
+  {
+    "name": "Koykoy Community Unit",
+    "facilityMflCode": "22628"
+  },
+  {
+    "name": "Legemet Community Health Unit",
+    "facilityMflCode": "22628"
+  },
+  {
+    "name": "Kissawai Community Health Unit",
+    "facilityMflCode": "22828"
+  },
+  {
+    "name": "Pango Community Health Unit",
+    "facilityMflCode": "22828"
+  },
+  {
+    "name": "Liyavo Community Health Unit",
+    "facilityMflCode": "24004"
+  },
+  {
+    "name": "Misanga Community Health Unit",
+    "facilityMflCode": "24004"
+  },
+  {
+    "name": "Kapsirowa Community Health Unit",
+    "facilityMflCode": "24025"
+  },
+  {
+    "name": "Birunda Community Health Unit",
+    "facilityMflCode": "24249"
+  },
+  {
+    "name": "Masaba Community Health Unit",
+    "facilityMflCode": "24249"
+  },
+  {
+    "name": "Nabiswa Community Health Unit",
+    "facilityMflCode": "24249"
+  },
+  {
+    "name": "Namanje Community Health Unit",
+    "facilityMflCode": "24249"
+  },
+  {
+    "name": "Catholic Diocese of Kitale Kolongolo",
+    "facilityMflCode": "25007"
+  },
+  {
+    "name": "Daima Hcbc Community Unit",
+    "facilityMflCode": "25007"
+  },
+  {
+    "name": "Kolongolo A Community Unit",
+    "facilityMflCode": "25007"
+  },
+  {
+    "name": "Kolongolo B Community Unit",
+    "facilityMflCode": "25007"
+  },
+  {
+    "name": "Kolongolo Community Health Unit A",
+    "facilityMflCode": "25007"
+  },
+  {
+    "name": "Kapkoi Community Health Unit",
+    "facilityMflCode": "26176"
+  },
+  {
+    "name": "Simatwet Community Health Unit",
+    "facilityMflCode": "26176"
+  },
+  {
+    "name": "Pamoja Community Health unit",
+    "facilityMflCode": "26472"
+  },
+  {
+    "name": "Kipkorion Community Health Unit",
+    "facilityMflCode": "30275"
+  },
+  {
+    "name": "Kaptien Community Health Unit",
+    "facilityMflCode": "30526"
+  },
+  {
+    "name": "Baraton Community Health Unit",
+    "facilityMflCode": "30560"
+  },
+  {
+    "name": "Kiungani Community Health Unit",
+    "facilityMflCode": "30560"
+  },
+  {
+    "name": "Lurambi Community Health Unit",
+    "facilityMflCode": "30560"
+  },
+  {
+    "name": "Makutano Community Health Unit",
+    "facilityMflCode": "30560"
+  },
+  {
+    "name": "Kipsingori Community Health Unit",
+    "facilityMflCode": "31777"
+  },
+  {
+    "name": "Sinoko Community Health Unit",
+    "facilityMflCode": "31777"
   }
 ]

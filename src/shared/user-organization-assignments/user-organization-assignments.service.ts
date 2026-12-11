@@ -321,7 +321,7 @@ export class UserOrganizationAssignmentsService {
 
     const startDate = dto.startDate
       ? new Date(dto.startDate)
-      : new Date();
+      : new Date(Date.now() - 60_000);
 
     if (Number.isNaN(startDate.getTime())) {
       throw new BadRequestException('Invalid assignment start date');
