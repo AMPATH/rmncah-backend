@@ -6,10 +6,11 @@ import {
 } from '@nestjs/common';
 
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { DataSource, Repository } from 'typeorm';
 
 import { Facility } from './entities/facility.entity.js';
 import { SubCounty } from '../locations/sub-counties/entities/sub-county.entity.js';
+import { CommunityUnit } from '../locations/community-units/entities/community-unit.entity.js';
 
 import { CreateFacilityDto } from './dto/create-facility.dto.js';
 import { UpdateFacilityDto } from './dto/update-facility.dto.js';
@@ -23,6 +24,11 @@ export class FacilitiesService {
 
     @InjectRepository(SubCounty)
     private readonly subCountyRepository: Repository<SubCounty>,
+
+    @InjectRepository(CommunityUnit)
+    private readonly communityUnitRepository: Repository<CommunityUnit>,
+
+    private readonly dataSource: DataSource,
   ) {}
 
   // Check MySQL duplicate-entry errors.
@@ -89,8 +95,8 @@ export class FacilitiesService {
       name: normalizedName,
       mflCode: normalizedMflCode,
       level,
-      type,
-      ownership,
+      type: type ?? null,
+      ownership: ownership ?? null,
       isActive: isActive ?? true,
     });
 
@@ -153,6 +159,13 @@ export class FacilitiesService {
       );
     }
 
+    // Filter by county through the facility's sub-county.
+    if (query.countyId) {
+      queryBuilder.andWhere('subCounty.countyId = :countyId', {
+        countyId: query.countyId,
+      });
+    }
+
     // Filter by sub-county.
     if (query.subCountyId) {
       queryBuilder.andWhere('facility.subCountyId = :subCountyId', {
@@ -160,10 +173,21 @@ export class FacilitiesService {
       });
     }
 
-    // Filter by active/inactive status.
-    if (query.isActive !== undefined) {
-      queryBuilder.andWhere('facility.isActive = :isActive', {
-        isActive: query.isActive === 'true',
+    // Preserve the existing active-only default unless an explicit
+    // status filter is supplied. The new status filter takes precedence
+    // over the legacy isActive query parameter.
+    if (query.status === 'active') {
+      queryBuilder.andWhere('facility.isActive = :facilityIsActive', {
+        facilityIsActive: true,
+      });
+    } else if (query.status === 'inactive') {
+      queryBuilder.andWhere('facility.isActive = :facilityIsActive', {
+        facilityIsActive: false,
+      });
+    } else if (query.status !== 'all') {
+      queryBuilder.andWhere('facility.isActive = :facilityIsActive', {
+        facilityIsActive:
+          query.isActive === undefined ? true : query.isActive === 'true',
       });
     }
 
@@ -222,88 +246,101 @@ export class FacilitiesService {
 
   // UPDATE FACILITY
   async update(id: string, updateFacilityDto: UpdateFacilityDto) {
-    const facility = await this.facilityRepository.findOne({
-      where: { id },
-    });
+    try {
+      return await this.dataSource.transaction(async (manager) => {
+        const facilityRepository = manager.getRepository(Facility);
+        const subCountyRepository = manager.getRepository(SubCounty);
 
-    if (!facility) {
-      throw new NotFoundException(`Facility with ID ${id} not found`);
-    }
-
-    const { subCountyId, name, mflCode, level, type, ownership, isActive } =
-      updateFacilityDto;
-
-    // Validate and update sub-county.
-    if (subCountyId !== undefined && subCountyId !== facility.subCountyId) {
-      const subCounty = await this.subCountyRepository.findOne({
-        where: { id: subCountyId },
-      });
-
-      if (!subCounty) {
-        throw new NotFoundException(
-          `Sub-county with ID ${subCountyId} not found`,
-        );
-      }
-
-      facility.subCountyId = subCountyId;
-    }
-
-    // Validate and update facility name.
-    if (name !== undefined) {
-      const normalizedName = name.trim();
-
-      if (!normalizedName) {
-        throw new BadRequestException('Facility name cannot be empty');
-      }
-
-      facility.name = normalizedName;
-    }
-
-    // Validate and update MFL code.
-    if (mflCode !== undefined) {
-      const normalizedMflCode = mflCode.trim();
-
-      if (!normalizedMflCode) {
-        throw new BadRequestException('MFL code cannot be empty');
-      }
-
-      if (normalizedMflCode !== facility.mflCode) {
-        const existingFacility = await this.facilityRepository.findOne({
-          where: { mflCode: normalizedMflCode },
+        // Serialize updates with imports and facility lifecycle operations.
+        const facility = await facilityRepository.findOne({
+          where: { id },
+          lock: { mode: 'pessimistic_write' },
         });
 
-        if (existingFacility) {
-          throw new ConflictException(
-            `A facility with MFL code ${normalizedMflCode} already exists`,
+        if (!facility) {
+          throw new NotFoundException(`Facility with ID ${id} not found`);
+        }
+
+        const {
+          subCountyId,
+          name,
+          mflCode,
+          level,
+          type,
+          ownership,
+          isActive,
+        } = updateFacilityDto;
+
+        if (
+          subCountyId !== undefined &&
+          subCountyId !== facility.subCountyId
+        ) {
+          const subCounty = await subCountyRepository.findOne({
+            where: { id: subCountyId },
+          });
+
+          if (!subCounty) {
+            throw new NotFoundException(
+              `Sub-county with ID ${subCountyId} not found`,
+            );
+          }
+
+          facility.subCountyId = subCountyId;
+        }
+
+        if (name !== undefined) {
+          const normalizedName = name.trim();
+
+          if (!normalizedName) {
+            throw new BadRequestException('Facility name cannot be empty');
+          }
+
+          facility.name = normalizedName;
+        }
+
+        if (mflCode !== undefined) {
+          const normalizedMflCode = mflCode.trim();
+
+          if (!normalizedMflCode) {
+            throw new BadRequestException('MFL code cannot be empty');
+          }
+
+          if (normalizedMflCode !== facility.mflCode) {
+            const existingFacility = await facilityRepository.findOne({
+              where: { mflCode: normalizedMflCode },
+            });
+
+            if (existingFacility) {
+              throw new ConflictException(
+                `A facility with MFL code ${normalizedMflCode} already exists`,
+              );
+            }
+
+            facility.mflCode = normalizedMflCode;
+          }
+        }
+
+        if (level !== undefined) {
+          facility.level = level;
+        }
+
+        if (type !== undefined) {
+          facility.type = type;
+        }
+
+        if (ownership !== undefined) {
+          facility.ownership = ownership;
+        }
+
+        // Status changes must use the dedicated lifecycle endpoints.
+        if (isActive !== undefined) {
+          throw new BadRequestException(
+            'Change facility status using the dedicated activate or deactivate endpoint',
           );
         }
 
-        facility.mflCode = normalizedMflCode;
-      }
-    }
-
-    // Update facility level.
-    if (level !== undefined) {
-      facility.level = level;
-    }
-
-    // Update facility type.
-    if (type !== undefined) {
-      facility.type = type;
-    }
-
-    // Update facility ownership.
-    if (ownership !== undefined) {
-      facility.ownership = ownership;
-    }
-
-    // Update active status.
-    if (isActive !== undefined) {
-      facility.isActive = isActive;
-    }
-
-    try {
-      return await this.facilityRepository.save(facility);
+        return facilityRepository.save(facility);
+      });
     } catch (error) {
       if (this.isUniqueConstraintError(error)) {
         throw new ConflictException(
@@ -314,4 +351,132 @@ export class FacilitiesService {
       throw error;
     }
   }
+
+  // Show the impact of deactivating a facility without changing any data.
+  async getDeactivationImpact(id: string) {
+    const facility = await this.findOne(id);
+
+    const [activeCommunityUnits, totalCommunityUnits] = await Promise.all([
+      this.communityUnitRepository.count({
+        where: { facilityId: id, isActive: true },
+      }),
+      this.communityUnitRepository.count({
+        where: { facilityId: id },
+      }),
+    ]);
+
+    return {
+      facility: {
+        id: facility.id,
+        name: facility.name,
+        mflCode: facility.mflCode,
+        isActive: facility.isActive,
+      },
+      activeCommunityUnits,
+      inactiveCommunityUnits: totalCommunityUnits - activeCommunityUnits,
+      totalCommunityUnits,
+      requiresConfirmation: activeCommunityUnits > 0,
+      communityUnitsWillRemainUnchanged: true,
+    };
+  }
+
+  // Deactivate only the facility. Community Unit statuses are not changed.
+  // The parent row lock serializes this operation with Community Unit creation
+  // and reassignment, which acquire the same lock before writing.
+  async deactivate(id: string, confirm = false) {
+    return this.dataSource.transaction(async (manager) => {
+      const facilityRepository = manager.getRepository(Facility);
+      const communityUnitRepository = manager.getRepository(CommunityUnit);
+
+      const facility = await facilityRepository.findOne({
+        where: { id },
+        lock: { mode: 'pessimistic_write' },
+      });
+
+      if (!facility) {
+        throw new NotFoundException(`Facility with ID ${id} not found`);
+      }
+
+      const [activeCommunityUnits, totalCommunityUnits] = await Promise.all([
+        communityUnitRepository.count({
+          where: { facilityId: id, isActive: true },
+        }),
+        communityUnitRepository.count({
+          where: { facilityId: id },
+        }),
+      ]);
+
+      const impact = {
+        facility: {
+          id: facility.id,
+          name: facility.name,
+          mflCode: facility.mflCode,
+          isActive: facility.isActive,
+        },
+        activeCommunityUnits,
+        inactiveCommunityUnits: totalCommunityUnits - activeCommunityUnits,
+        totalCommunityUnits,
+        requiresConfirmation: activeCommunityUnits > 0,
+        communityUnitsWillRemainUnchanged: true,
+      };
+
+      if (!facility.isActive) {
+        return {
+          message: 'Facility is already inactive',
+          ...impact,
+        };
+      }
+
+      if (impact.requiresConfirmation && confirm !== true) {
+        throw new BadRequestException({
+          message:
+            'This facility has active Community Units. Review the deactivation impact and confirm before proceeding.',
+          impact,
+        });
+      }
+
+      facility.isActive = false;
+      await facilityRepository.save(facility);
+
+      return {
+        message: 'Facility deactivated successfully',
+        ...impact,
+        facility: {
+          ...impact.facility,
+          isActive: false,
+        },
+      };
+    });
+  }
+
+  // Reactivate a facility without changing its Community Unit statuses.
+  async activate(id: string) {
+    return this.dataSource.transaction(async (manager) => {
+      const facilityRepository = manager.getRepository(Facility);
+
+      const facility = await facilityRepository.findOne({
+        where: { id },
+        lock: { mode: 'pessimistic_write' },
+      });
+
+      if (!facility) {
+        throw new NotFoundException(`Facility with ID ${id} not found`);
+      }
+
+      if (facility.isActive) {
+        return {
+          message: 'Facility is already active',
+          facility,
+        };
+      }
+
+      facility.isActive = true;
+
+      return {
+        message: 'Facility activated successfully',
+        facility: await facilityRepository.save(facility),
+      };
+    });
+  }
+
 }
