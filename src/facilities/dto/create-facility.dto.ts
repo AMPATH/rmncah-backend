@@ -36,11 +36,13 @@ export class CreateFacilityDto {
   @IsEnum(FacilityLevel)
   level: FacilityLevel;
 
+  @IsOptional()
   @IsEnum(FacilityType)
-  type: FacilityType;
+  type?: FacilityType;
 
+  @IsOptional()
   @IsEnum(FacilityOwnership)
-  ownership: FacilityOwnership;
+  ownership?: FacilityOwnership;
 
   @IsOptional()
   @IsBoolean()
