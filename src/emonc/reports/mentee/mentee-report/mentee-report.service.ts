@@ -73,14 +73,8 @@ export class MenteeReportService {
 
     const progressQuery = this.progressRepository
       .createQueryBuilder('progress')
-      .leftJoinAndSelect(
-        'progress.assignment',
-        'assignment',
-      )
-      .leftJoinAndSelect(
-        'assignment.cohort',
-        'cohort',
-      )
+      .leftJoinAndSelect('progress.assignment', 'assignment')
+      .leftJoinAndSelect('assignment.cohort', 'cohort')
       .leftJoinAndSelect(
         'assignment.trainingModule',
         'trainingModule',
@@ -136,25 +130,19 @@ export class MenteeReportService {
             },
           });
 
-        const sectionProgressIds =
-          sectionProgressRecords.map(
-            (sectionProgress) => sectionProgress.id,
-          );
-
+        // Retrieve module-level learning material progress once.
         const materialProgressRecords =
-          sectionProgressIds.length
-            ? await this.learningMaterialProgressRepository.find({
-                where: {
-                  sectionProgressId: In(sectionProgressIds),
-                },
-                relations: {
-                  learningMaterial: true,
-                },
-                order: {
-                  createdAt: 'ASC',
-                },
-              })
-            : [];
+          await this.learningMaterialProgressRepository.find({
+            where: {
+              progressId: progress.id,
+            },
+            relations: {
+              learningMaterial: true,
+            },
+            order: {
+              createdAt: 'ASC',
+            },
+          });
 
         const attempts =
           await this.assessmentAttemptRepository.find({
@@ -191,51 +179,42 @@ export class MenteeReportService {
         );
 
         const sections = sectionProgressRecords.map(
-          (sectionProgress) => {
-            const materials = materialProgressRecords
-              .filter(
-                (materialProgress) =>
-                  materialProgress.sectionProgressId ===
-                  sectionProgress.id,
-              )
-              .map((materialProgress) => ({
-                id: materialProgress.learningMaterialId,
-                title:
-                  materialProgress.learningMaterial?.title ??
-                  null,
-                type:
-                  materialProgress.learningMaterial?.type ??
-                  null,
-                isRequired:
-                  materialProgress.learningMaterial?.isRequired ??
-                  null,
-                status: materialProgress.status,
-                watchedPercentage:
-                  materialProgress.watchedPercentage,
-                durationSeconds:
-                  materialProgress.durationSeconds,
-                lastPositionSeconds:
-                  materialProgress.lastPositionSeconds,
-                startedAt: materialProgress.startedAt,
-                completedAt: materialProgress.completedAt,
-              }));
+          (sectionProgress) => ({
+            id: sectionProgress.moduleSectionId,
+            title:
+              sectionProgress.moduleSection?.title ?? null,
+            description:
+              sectionProgress.moduleSection?.description ??
+              null,
+            displayOrder:
+              sectionProgress.moduleSection?.displayOrder ??
+              null,
+            status: sectionProgress.status,
+            startedAt: sectionProgress.startedAt,
+            completedAt: sectionProgress.completedAt,
+          }),
+        );
 
-            return {
-              id: sectionProgress.moduleSectionId,
-              title:
-                sectionProgress.moduleSection?.title ?? null,
-              description:
-                sectionProgress.moduleSection?.description ??
-                null,
-              displayOrder:
-                sectionProgress.moduleSection?.displayOrder ??
-                null,
-              status: sectionProgress.status,
-              startedAt: sectionProgress.startedAt,
-              completedAt: sectionProgress.completedAt,
-              materials,
-            };
-          },
+        const learningMaterials = materialProgressRecords.map(
+          (materialProgress) => ({
+            id: materialProgress.learningMaterialId,
+            title:
+              materialProgress.learningMaterial?.title ?? null,
+            type:
+              materialProgress.learningMaterial?.type ?? null,
+            isRequired:
+              materialProgress.learningMaterial?.isRequired ??
+              null,
+            status: materialProgress.status,
+            watchedPercentage:
+              materialProgress.watchedPercentage,
+            durationSeconds:
+              materialProgress.durationSeconds,
+            lastPositionSeconds:
+              materialProgress.lastPositionSeconds,
+            startedAt: materialProgress.startedAt,
+            completedAt: materialProgress.completedAt,
+          }),
         );
 
         const assessmentAttempts = attempts.map(
@@ -286,22 +265,26 @@ export class MenteeReportService {
           status: progress.status,
           startedAt: progress.startedAt,
           completedAt: progress.completedAt,
+
           sections,
+
+          learningMaterials,
+
           assessments: assessmentAttempts,
         };
       }),
     );
 
     const completedModules = modules.filter(
-      (module) => module.status === 'completed',
+      (module) => module.status === 'COMPLETED',
     ).length;
 
     const inProgressModules = modules.filter(
-      (module) => module.status === 'in_progress',
+      (module) => module.status === 'IN_PROGRESS',
     ).length;
 
     const notStartedModules = modules.filter(
-      (module) => module.status === 'not_started',
+      (module) => module.status === 'NOT_STARTED',
     ).length;
 
     const totalProgress = modules.reduce(
@@ -356,7 +339,8 @@ export class MenteeReportService {
       ),
 
       summary: {
-        totalModules: paginatedProgress.metadata.pagination?.total ?? 0,
+        totalModules:
+          paginatedProgress.metadata.pagination?.total ?? 0,
         returnedModules: modules.length,
         completedModules,
         inProgressModules,

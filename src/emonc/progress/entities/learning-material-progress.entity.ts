@@ -1,4 +1,3 @@
-
 import {
   Column,
   CreateDateColumn,
@@ -12,17 +11,17 @@ import {
 
 import type { Relation } from 'typeorm';
 
-import { SectionProgress } from './section-progress.entity.js';
+import { Progress } from './progress.entity.js';
 import { LearningMaterialProgressStatus } from '../enums/learning-progress-status.enum.js';
 import { LearningMaterial } from '../../modules/learning-materials/entities/learning-material.entity.js';
 
 @Entity('learningMaterialProgress')
 @Index(
-  'UQ_material_progress_section_material',
-  ['sectionProgressId', 'learningMaterialId'],
+  'UQ_material_progress_progress_material',
+  ['progressId', 'learningMaterialId'],
   { unique: true },
 )
-@Index('IDX_material_progress_section', ['sectionProgressId'])
+@Index('IDX_material_progress_progress', ['progressId'])
 export class LearningMaterialProgress {
   @PrimaryGeneratedColumn('uuid')
   id: string;
@@ -31,7 +30,7 @@ export class LearningMaterialProgress {
     type: 'varchar',
     length: 36,
   })
-  sectionProgressId: string;
+  progressId: string;
 
   @Column({
     type: 'varchar',
@@ -39,7 +38,6 @@ export class LearningMaterialProgress {
   })
   learningMaterialId: string;
 
-  // Amount of video watched, expressed as a percentage.
   @Column({
     type: 'decimal',
     precision: 5,
@@ -48,51 +46,46 @@ export class LearningMaterialProgress {
   })
   watchedPercentage: number;
 
-  // Video duration in seconds
   @Column({
     type: 'int',
     nullable: true,
   })
   durationSeconds: number | null;
 
-  // Last recorded playback position in seconds.
   @Column({
     type: 'int',
     default: 0,
   })
   lastPositionSeconds: number;
 
-
   @Column({
-  type: 'enum',
-  enum: LearningMaterialProgressStatus,
-  default: LearningMaterialProgressStatus.NOT_STARTED,
-})
-status: LearningMaterialProgressStatus;
+    type: 'enum',
+    enum: LearningMaterialProgressStatus,
+    default: LearningMaterialProgressStatus.NOT_STARTED,
+  })
+  status: LearningMaterialProgressStatus;
 
-  
   @Column({
     type: 'datetime',
     nullable: true,
   })
   startedAt: Date | null;
 
-
   @Column({
     type: 'datetime',
     nullable: true,
   })
   completedAt: Date | null;
-//relationships
+
   @ManyToOne(
-    () => SectionProgress,
+    () => Progress,
     { nullable: false, onDelete: 'CASCADE' },
   )
   @JoinColumn({
-    name: 'sectionProgressId',
+    name: 'progressId',
     referencedColumnName: 'id',
   })
-  sectionProgress: Relation<SectionProgress>;
+  progress: Relation<Progress>;
 
   @ManyToOne(
     () => LearningMaterial,

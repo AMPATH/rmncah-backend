@@ -26,6 +26,7 @@ import { Roles } from '../../../shared/rbac/roles/decorators/roles.decorator.js'
 
 import { SystemModule } from '../../../shared/rbac/enum/system-module.enum.js';
 import { EmoncRole } from '../../../shared/enums/emonc-role.enum.js';
+import type { AuthenticatedUser } from '../../../auth/interfaces/authenticated-user.interface.js';
 
 @Controller('emonc/training-modules')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -35,59 +36,81 @@ export class TrainingModulesController {
     private readonly trainingModulesService: TrainingModulesService,
   ) {}
 
-  // Create a training module
+private getActorUserId(user: AuthenticatedUser): string | null {
+  return user.id ?? null;
+}
+
+  // Create a training module.
   @Post()
   create(
     @Body() createTrainingModuleDto: CreateTrainingModuleDto,
-    @Req() req: any,
+    @Req() req: { user: AuthenticatedUser },
   ) {
     return this.trainingModulesService.create(
       createTrainingModuleDto,
-      req.user?.id ?? req.user?.userId ?? null,
+      this.getActorUserId(req.user),
     );
   }
 
-  // Retrieve all training modules
+  // Retrieve all training modules.
   @Get()
   findAll(@Query() query: TrainingModuleQueryDto) {
     return this.trainingModulesService.findAll(query);
   }
 
-  // Retrieve one training module
+  // Retrieve one training module.
   @Get(':id')
   findOne(@Param('id', ParseUUIDPipe) id: string) {
     return this.trainingModulesService.findOne(id);
   }
 
-  // Update a training module
+  // Update a training module.
   @Patch(':id')
   update(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() updateTrainingModuleDto: UpdateTrainingModuleDto,
-    @Req() req: any,
+    @Req() req: { user: AuthenticatedUser },
   ) {
     return this.trainingModulesService.update(
       id,
       updateTrainingModuleDto,
-      req.user?.id ?? req.user?.userId ?? null,
+      this.getActorUserId(req.user),
     );
   }
 
-  // Publish a training module
+  // Publish a training module.
   @Patch(':id/publish')
-  publish(@Param('id', ParseUUIDPipe) id: string, @Req() req: any) {
-    return this.trainingModulesService.publish(id, req.user?.id ?? req.user?.userId ?? null);
+  publish(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Req() req: { user: AuthenticatedUser },
+  ) {
+    return this.trainingModulesService.publish(
+      id,
+      this.getActorUserId(req.user),
+    );
   }
 
-  // Unpublish a training module
+  // Unpublish a training module.
   @Patch(':id/unpublish')
-  unpublish(@Param('id', ParseUUIDPipe) id: string, @Req() req: any) {
-    return this.trainingModulesService.unpublish(id, req.user?.id ?? req.user?.userId ?? null);
+  unpublish(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Req() req: { user: AuthenticatedUser },
+  ) {
+    return this.trainingModulesService.unpublish(
+      id,
+      this.getActorUserId(req.user),
+    );
   }
 
-  // Delete a training module
+  // Delete a training module.
   @Delete(':id')
-  remove(@Param('id', ParseUUIDPipe) id: string, @Req() req: any) {
-    return this.trainingModulesService.remove(id, req.user?.id ?? req.user?.userId ?? null);
+  remove(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Req() req: { user: AuthenticatedUser },
+  ) {
+    return this.trainingModulesService.remove(
+      id,
+      this.getActorUserId(req.user),
+    );
   }
 }

@@ -10,6 +10,7 @@ import { Repository } from 'typeorm';
 
 import { TrainingModule } from './entities/training-module.entity.js';
 import { ModuleSection } from '../module-sections/entities/module-section.entity.js';
+import { LearningMaterial } from '../learning-materials/entities/learning-material.entity.js';
 
 import { CreateTrainingModuleDto } from './dto/create-training-module.dto.js';
 import { UpdateTrainingModuleDto } from './dto/update-training-module.dto.js';
@@ -30,10 +31,13 @@ export class TrainingModulesService {
     @InjectRepository(ModuleSection)
     private readonly moduleSectionRepository: Repository<ModuleSection>,
 
+    @InjectRepository(LearningMaterial)
+    private readonly learningMaterialRepository: Repository<LearningMaterial>,
+
     private readonly audit: AuditService,
   ) {}
 
-  // Create a training module
+  // Create a training module.
   async create(
     createTrainingModuleDto: CreateTrainingModuleDto,
     actorUserId?: string | null,
@@ -44,7 +48,8 @@ export class TrainingModulesService {
       publishedAt: null,
     });
 
-    const saved = await this.trainingModuleRepository.save(trainingModule);
+    const saved =
+      await this.trainingModuleRepository.save(trainingModule);
 
     await this.audit.recordSafe({
       module: AuditModule.EMONC,
@@ -53,13 +58,15 @@ export class TrainingModulesService {
       entityType: 'TRAINING_MODULE',
       entityId: saved.id,
       description: 'Training module created',
-      afterValues: { status: saved.status },
+      afterValues: {
+        status: saved.status,
+      },
     });
 
     return saved;
   }
 
-  // Retrieve all training modules with pagination and filtering
+  // Retrieve all training modules with pagination and filtering.
   async findAll(query: TrainingModuleQueryDto) {
     const { page = 1, limit = 10, status } = query;
 
@@ -84,7 +91,7 @@ export class TrainingModulesService {
     };
   }
 
-  // Retrieve one training module
+  // Retrieve one training module.
   async findOne(id: string): Promise<TrainingModule> {
     const trainingModule =
       await this.trainingModuleRepository.findOne({
@@ -100,7 +107,7 @@ export class TrainingModulesService {
     return trainingModule;
   }
 
-  // Update a training module
+  // Update a training module.
   async update(
     id: string,
     updateTrainingModuleDto: UpdateTrainingModuleDto,
@@ -108,33 +115,44 @@ export class TrainingModulesService {
   ): Promise<TrainingModule> {
     const trainingModule = await this.findOne(id);
 
-    const changedKeys = Object.keys(updateTrainingModuleDto);
-    const current = trainingModule as unknown as Record<string, unknown>;
-    const previousValues: Record<string, unknown> = {};
-
-    for (const key of changedKeys) {
-      previousValues[key] = current[key] ?? null;
-    }
-
     if (trainingModule.status === TrainingModuleStatus.PUBLISHED) {
       throw new BadRequestException(
         'Unpublish the training module before updating it',
       );
     }
 
+    const changedKeys = Object.keys(updateTrainingModuleDto);
+
+    const current = trainingModule as unknown as Record<
+      string,
+      unknown
+    >;
+
+    const previousValues: Record<string, unknown> = {};
+
+    for (const key of changedKeys) {
+      previousValues[key] = current[key] ?? null;
+    }
+
     Object.assign(trainingModule, updateTrainingModuleDto);
 
-    const saved = await this.trainingModuleRepository.save(trainingModule);
+    const saved =
+      await this.trainingModuleRepository.save(trainingModule);
 
-    const savedValues = saved as unknown as Record<string, unknown>;
+    const savedValues = saved as unknown as Record<
+      string,
+      unknown
+    >;
+
     const beforeValues: Record<string, unknown> = {};
     const afterValues: Record<string, unknown> = {};
 
     for (const key of changedKeys) {
+      const previous = previousValues[key];
       const next = savedValues[key] ?? null;
 
-      if (JSON.stringify(previousValues[key]) !== JSON.stringify(next)) {
-        beforeValues[key] = previousValues[key];
+      if (JSON.stringify(previous) !== JSON.stringify(next)) {
+        beforeValues[key] = previous;
         afterValues[key] = next;
       }
     }
@@ -155,7 +173,7 @@ export class TrainingModulesService {
     return saved;
   }
 
-  // Publish a training module
+  // Publish a training module.
   async publish(
     id: string,
     actorUserId?: string | null,
@@ -168,42 +186,44 @@ export class TrainingModulesService {
       );
     }
 
-    const activeSections = await this.moduleSectionRepository
-      .createQueryBuilder('section')
-      .leftJoinAndSelect(
-        'section.learningMaterials',
-        'material',
-        'material.isActive = :isActive',
-        { isActive: true },
-      )
-      .where('section.trainingModuleId = :moduleId', {
-        moduleId: id,
-      })
-      .andWhere('section.isActive = :sectionActive', {
-        sectionActive: true,
-      })
-      .getMany();
+    const previousStatus = trainingModule.status;
+    const previousPublishedAt = trainingModule.publishedAt;
 
-    if (activeSections.length === 0) {
+    // A module must have at least one active section.
+    const activeSections =
+      await this.moduleSectionRepository.count({
+        where: {
+          trainingModuleId: id,
+          isActive: true,
+        },
+      });
+
+    if (activeSections === 0) {
       throw new BadRequestException(
         'A training module must have at least one active section before publishing',
       );
     }
 
-    const sectionsWithoutMaterials = activeSections.filter(
-      (section) => !section.learningMaterials?.length,
-    );
+    // A module must have at least one active module-level material.
+    const activeMaterial =
+      await this.learningMaterialRepository.findOne({
+        where: {
+          trainingModuleId: id,
+          isActive: true,
+        },
+      });
 
-    if (sectionsWithoutMaterials.length > 0) {
+    if (!activeMaterial) {
       throw new BadRequestException(
-        'Every active section must have at least one active learning material before publishing',
+        'A training module must have an active learning material before publishing',
       );
     }
 
     trainingModule.status = TrainingModuleStatus.PUBLISHED;
     trainingModule.publishedAt = new Date();
 
-    const saved = await this.trainingModuleRepository.save(trainingModule);
+    const saved =
+      await this.trainingModuleRepository.save(trainingModule);
 
     await this.audit.recordSafe({
       module: AuditModule.EMONC,
@@ -212,14 +232,20 @@ export class TrainingModulesService {
       entityType: 'TRAINING_MODULE',
       entityId: id,
       description: 'Training module published',
-      beforeValues: { status: TrainingModuleStatus.DRAFT },
-      afterValues: { status: saved.status },
+      beforeValues: {
+        status: previousStatus,
+        publishedAt: previousPublishedAt,
+      },
+      afterValues: {
+        status: saved.status,
+        publishedAt: saved.publishedAt,
+      },
     });
 
     return saved;
   }
 
-  // Unpublish a training module
+  // Unpublish a training module.
   async unpublish(
     id: string,
     actorUserId?: string | null,
@@ -232,10 +258,14 @@ export class TrainingModulesService {
       );
     }
 
+    const previousStatus = trainingModule.status;
+    const previousPublishedAt = trainingModule.publishedAt;
+
     trainingModule.status = TrainingModuleStatus.DRAFT;
     trainingModule.publishedAt = null;
 
-    const saved = await this.trainingModuleRepository.save(trainingModule);
+    const saved =
+      await this.trainingModuleRepository.save(trainingModule);
 
     await this.audit.recordSafe({
       module: AuditModule.EMONC,
@@ -244,15 +274,24 @@ export class TrainingModulesService {
       entityType: 'TRAINING_MODULE',
       entityId: id,
       description: 'Training module unpublished',
-      beforeValues: { status: TrainingModuleStatus.PUBLISHED },
-      afterValues: { status: saved.status },
+      beforeValues: {
+        status: previousStatus,
+        publishedAt: previousPublishedAt,
+      },
+      afterValues: {
+        status: saved.status,
+        publishedAt: saved.publishedAt,
+      },
     });
 
     return saved;
   }
 
-  // Delete a training module
-  async remove(id: string, actorUserId?: string | null): Promise<void> {
+  // Delete a training module.
+  async remove(
+    id: string,
+    actorUserId?: string | null,
+  ): Promise<void> {
     const trainingModule = await this.findOne(id);
 
     if (trainingModule.status === TrainingModuleStatus.PUBLISHED) {
@@ -272,7 +311,9 @@ export class TrainingModulesService {
       entityType: 'TRAINING_MODULE',
       entityId: id,
       description: 'Training module deleted',
-      beforeValues: { status: removedStatus },
+      beforeValues: {
+        status: removedStatus,
+      },
     });
   }
 }

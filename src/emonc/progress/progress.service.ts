@@ -3,6 +3,7 @@ import {
   BadRequestException,
   Injectable,
   NotFoundException,
+  ForbiddenException,
 } from '@nestjs/common';
 
 import { InjectRepository } from '@nestjs/typeorm';
@@ -57,28 +58,25 @@ export class ProgressService {
     @InjectRepository(Progress)
     private readonly progressRepository: Repository<Progress>,
 
-    @InjectRepository(SectionProgress)
-    private readonly sectionProgressRepository: Repository<SectionProgress>,
-
-    @InjectRepository(LearningMaterialProgress)
-    private readonly materialProgressRepository: Repository<LearningMaterialProgress>,
-
     private readonly audit: AuditService,
   ) {}
 
   /**
    * Initialize progress for all active mentees
    * when a module is assigned to a cohort.
+   *
+   * Each mentee receives:
+   * - One Progress record per module assignment.
+   * - One SectionProgress record per active section.
+   * - One LearningMaterialProgress record per active module material.
    */
   async initializeAssignmentProgress(assignmentId: string) {
     return this.dataSource.transaction(async (manager) => {
       const assignmentRepository =
         manager.getRepository(CohortModuleAssignment);
-
       const menteeRepository = manager.getRepository(CohortMentee);
       const sectionRepository = manager.getRepository(ModuleSection);
       const materialRepository = manager.getRepository(LearningMaterial);
-
       const progressRepository = manager.getRepository(Progress);
       const sectionProgressRepository =
         manager.getRepository(SectionProgress);
@@ -120,19 +118,15 @@ export class ProgressService {
         },
       });
 
-      const materials = sections.length
-        ? await materialRepository.find({
-            where: {
-              moduleSectionId: In(
-                sections.map((section) => section.id),
-              ),
-              isActive: true,
-            },
-            order: {
-              displayOrder: 'ASC',
-            },
-          })
-        : [];
+      const materials = await materialRepository.find({
+        where: {
+          trainingModuleId: assignment.trainingModuleId,
+          isActive: true,
+        },
+        order: {
+          displayOrder: 'ASC',
+        },
+      });
 
       const initializedMenteeIds: string[] = [];
 
@@ -162,46 +156,36 @@ export class ProgressService {
         );
 
         if (sections.length > 0) {
-          const sectionProgressRecords =
-            await sectionProgressRepository.save(
-              sections.map((section) =>
-                sectionProgressRepository.create({
-                  progressId: progress.id,
-                  moduleSectionId: section.id,
-                  status: SectionProgressStatus.NOT_STARTED,
-                  startedAt: null,
-                  completedAt: null,
-                }),
-              ),
-            );
+          await sectionProgressRepository.save(
+            sections.map((section) =>
+              sectionProgressRepository.create({
+                progressId: progress.id,
+                moduleSectionId: section.id,
+                status: SectionProgressStatus.NOT_STARTED,
+                startedAt: null,
+                completedAt: null,
+              }),
+            ),
+          );
+        }
 
-          const materialProgressRecords =
-            sectionProgressRecords.flatMap((sectionProgress) =>
-              materials
-                .filter(
-                  (material) =>
-                    material.moduleSectionId ===
-                    sectionProgress.moduleSectionId,
-                )
-                .map((material) =>
-                  materialProgressRepository.create({
-                    sectionProgressId: sectionProgress.id,
-                    learningMaterialId: material.id,
-                    watchedPercentage: 0,
-                    lastPositionSeconds: 0,
-                    status:
-                      LearningMaterialProgressStatus.NOT_STARTED,
-                    startedAt: null,
-                    completedAt: null,
-                  }),
-                ),
-            );
+        if (materials.length > 0) {
+          const materialProgressRecords = materials.map((material) =>
+            materialProgressRepository.create({
+              progressId: progress.id,
+              learningMaterialId: material.id,
+              watchedPercentage: 0,
+              durationSeconds: material.durationSeconds ?? null,
+              lastPositionSeconds: 0,
+              status: LearningMaterialProgressStatus.NOT_STARTED,
+              startedAt: null,
+              completedAt: null,
+            }),
+          );
 
-          if (materialProgressRecords.length > 0) {
-            await materialProgressRepository.save(
-              materialProgressRecords,
-            );
-          }
+          await materialProgressRepository.save(
+            materialProgressRecords,
+          );
         }
 
         initializedMenteeIds.push(menteeId);
@@ -226,7 +210,8 @@ export class ProgressService {
    * Completion is automatic at 90% watched.
    *
    * EBOOK / SLIDES:
-   * The frontend must explicitly submit isCompleted = true.
+   * The mentee explicitly marks the material complete.
+   * watchedPercentage remains 0.
    */
   async updateMaterialProgress(
     menteeId: string,
@@ -240,6 +225,9 @@ export class ProgressService {
       const materialRepository = manager.getRepository(LearningMaterial);
       const materialProgressRepository =
         manager.getRepository(LearningMaterialProgress);
+      const assignmentRepository =
+        manager.getRepository(CohortModuleAssignment);
+      const membershipRepository = manager.getRepository(CohortMentee);
 
       const progress = await progressRepository.findOne({
         where: {
@@ -251,6 +239,32 @@ export class ProgressService {
       if (!progress) {
         throw new NotFoundException(
           'Mentee progress record not found.',
+        );
+      }
+
+      const assignment = await assignmentRepository.findOne({
+        where: {
+          id: progress.assignmentId,
+        },
+      });
+
+      if (!assignment) {
+        throw new NotFoundException(
+          'Cohort module assignment not found.',
+        );
+      }
+
+      const membership = await membershipRepository.findOne({
+        where: {
+          cohortId: assignment.cohortId,
+          menteeId,
+          status: CohortMembershipStatus.ACTIVE,
+        },
+      });
+
+      if (!membership) {
+        throw new ForbiddenException(
+          'You are not an active member of this cohort.',
         );
       }
 
@@ -267,25 +281,18 @@ export class ProgressService {
         );
       }
 
-      const sectionProgress = await manager
-        .getRepository(SectionProgress)
-        .findOne({
-          where: {
-            progressId: progress.id,
-            moduleSectionId: material.moduleSectionId,
-          },
-        });
-
-      if (!sectionProgress) {
-        throw new NotFoundException(
-          'Section progress record not found for this material.',
+      if (
+        material.trainingModuleId !== assignment.trainingModuleId
+      ) {
+        throw new BadRequestException(
+          'Learning material does not belong to the assigned training module.',
         );
       }
 
       const materialProgress =
         await materialProgressRepository.findOne({
           where: {
-            sectionProgressId: sectionProgress.id,
+            progressId: progress.id,
             learningMaterialId: material.id,
           },
         });
@@ -345,6 +352,9 @@ export class ProgressService {
           (position / material.durationSeconds) * 100,
         );
 
+        materialProgress.durationSeconds =
+          material.durationSeconds;
+
         materialProgress.lastPositionSeconds = Math.max(
           Number(materialProgress.lastPositionSeconds),
           position,
@@ -369,9 +379,11 @@ export class ProgressService {
             LearningMaterialProgressStatus.IN_PROGRESS;
         }
       } else {
-        if (isCompleted === true) {
-          materialProgress.watchedPercentage = 100;
+        materialProgress.watchedPercentage = 0;
+        materialProgress.lastPositionSeconds = 0;
+        materialProgress.durationSeconds = null;
 
+        if (isCompleted === true) {
           materialProgress.status =
             LearningMaterialProgressStatus.COMPLETED;
 
@@ -444,27 +456,47 @@ export class ProgressService {
         );
       }
 
-      await this.evaluateSectionCompletion(
-        manager,
-        progress,
-        sectionProgress,
-      );
+      // Only reevaluate active sections.
+      const activeSectionProgressRecords = await manager
+        .getRepository(SectionProgress)
+        .createQueryBuilder('sectionProgress')
+        .innerJoin(
+          ModuleSection,
+          'section',
+          'section.id = sectionProgress.moduleSectionId',
+        )
+        .where('sectionProgress.progressId = :progressId', {
+          progressId: progress.id,
+        })
+        .andWhere('section.isActive = :isActive', {
+          isActive: true,
+        })
+        .getMany();
 
-      await this.recalculateOverallProgress(
-        manager,
-        progress,
-      );
+      for (const sectionProgress of activeSectionProgressRecords) {
+        await this.evaluateSectionCompletion(
+          manager,
+          progress,
+          sectionProgress,
+        );
+      }
+
+      await this.recalculateOverallProgress(manager, progress);
 
       return {
         message: 'Learning material progress updated.',
         materialProgress,
         sectionProgress: await manager
           .getRepository(SectionProgress)
-          .findOne({
-            where: { id: sectionProgress.id },
+          .find({
+            where: {
+              progressId: progress.id,
+            },
           }),
         overallProgress: await progressRepository.findOne({
-          where: { id: progress.id },
+          where: {
+            id: progress.id,
+          },
         }),
       };
     });
@@ -473,9 +505,8 @@ export class ProgressService {
   /**
    * Evaluate whether a section is complete.
    *
-   * All active required materials must be completed.
-   * If a published section quiz exists, it must also be passed.
-   * A section without a published quiz does not require an attempt.
+   * All active required module materials must be completed.
+   * A published section quiz must also be passed.
    */
   private async evaluateSectionCompletion(
     manager: EntityManager,
@@ -499,14 +530,12 @@ export class ProgressService {
     });
 
     if (!section) {
-      throw new NotFoundException(
-        'Active module section not found.',
-      );
+      return sectionProgress;
     }
 
     const requiredMaterials = await materialRepository.find({
       where: {
-        moduleSectionId: section.id,
+        trainingModuleId: section.trainingModuleId,
         isActive: true,
         isRequired: true,
       },
@@ -516,7 +545,7 @@ export class ProgressService {
       requiredMaterials.length > 0
         ? await materialProgressRepository.find({
             where: {
-              sectionProgressId: sectionProgress.id,
+              progressId: progress.id,
               learningMaterialId: In(
                 requiredMaterials.map((material) => material.id),
               ),
@@ -620,7 +649,7 @@ export class ProgressService {
    * Recalculate overall module progress.
    *
    * Percentage is based on completed active sections.
-   * Module completion additionally requires a passed final exam.
+   * Module completion requires a passed published final exam.
    */
   private async recalculateOverallProgress(
     manager: EntityManager,
@@ -628,18 +657,13 @@ export class ProgressService {
   ) {
     const assignmentRepository =
       manager.getRepository(CohortModuleAssignment);
-
     const sectionRepository = manager.getRepository(ModuleSection);
-
     const sectionProgressRepository =
       manager.getRepository(SectionProgress);
-
     const assessmentRepository =
       manager.getRepository(ModuleAssessment);
-
     const attemptRepository =
       manager.getRepository(AssessmentAttempt);
-
     const progressRepository = manager.getRepository(Progress);
 
     const previousProgressStatus = progress.status;
@@ -680,8 +704,6 @@ export class ProgressService {
       ]),
     );
 
-    // Ensure every active section has a progress record
-    // and evaluate its completion requirements.
     for (const section of activeSections) {
       let sectionProgress = sectionProgressMap.get(section.id);
 
@@ -807,9 +829,6 @@ export class ProgressService {
   /**
    * Called by AssessmentsService after a mentee passes
    * a section quiz or final exam.
-   *
-   * Uses the existing transaction manager so assessment
-   * submission and progress updates remain atomic.
    */
   async handleAssessmentPassed(
     manager: EntityManager,
@@ -818,16 +837,12 @@ export class ProgressService {
   ) {
     const assessmentRepository =
       manager.getRepository(ModuleAssessment);
-
     const attemptRepository =
       manager.getRepository(AssessmentAttempt);
-
     const progressRepository =
       manager.getRepository(Progress);
-
     const assignmentRepository =
       manager.getRepository(CohortModuleAssignment);
-
     const sectionProgressRepository =
       manager.getRepository(SectionProgress);
 
@@ -877,7 +892,6 @@ export class ProgressService {
       );
     }
 
-    // Verify that this mentee has actually passed this assessment.
     const passedAttempt = await attemptRepository.findOne({
       where: {
         assessmentId: assessment.id,
@@ -925,10 +939,7 @@ export class ProgressService {
       );
     }
 
-    await this.recalculateOverallProgress(
-      manager,
-      progress,
-    );
+    await this.recalculateOverallProgress(manager, progress);
 
     return progressRepository.findOne({
       where: {
@@ -972,7 +983,7 @@ export class ProgressService {
 
   /**
    * County Mentor/RH: retrieve overall mentee progress
-   * and mentor-level summaries within the assigned county.
+   * within the assigned county.
    */
   async findCountyProgress(countyMentorId: string) {
     const organizationAssignmentRepository =

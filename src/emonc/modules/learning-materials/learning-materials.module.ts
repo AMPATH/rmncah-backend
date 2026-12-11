@@ -3,20 +3,27 @@ import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 
 import { LearningMaterial } from './entities/learning-material.entity.js';
-import { ModuleSection } from '../module-sections/entities/module-section.entity.js';
+import { TrainingModule } from '../training-modules/entities/training-module.entity.js';
+
+import { CohortMentee } from '../../cohorts/entities/cohort-mentee.entity.js';
+
+import { CohortModuleAssignment } from '../../cohorts/cohort-module-assignments/entities/cohort-module-assignment.entity.js';
+
+import { UserRoleAssignment } from '../../../shared/rbac/user-role-assignments/entities/user-role-assignment.entity.js';
 
 import { LearningMaterialsController } from './learning-materials.controller.js';
 import { LearningMaterialsService } from './learning-materials.service.js';
 
-import { UserRoleAssignment } from '../../../shared/rbac/user-role-assignments/entities/user-role-assignment.entity.js';
 import { RolesGuard } from '../../../shared/rbac/roles/guards/roles.guard.js';
 
 @Module({
   imports: [
     TypeOrmModule.forFeature([
       LearningMaterial,
-      ModuleSection,
+      TrainingModule,
       UserRoleAssignment,
+      CohortMentee,
+      CohortModuleAssignment,
     ]),
   ],
   controllers: [LearningMaterialsController],
@@ -24,6 +31,8 @@ import { RolesGuard } from '../../../shared/rbac/roles/guards/roles.guard.js';
     LearningMaterialsService,
     RolesGuard,
   ],
-  exports: [LearningMaterialsService],
+  exports: [
+    LearningMaterialsService,
+  ],
 })
 export class LearningMaterialsModule {}
