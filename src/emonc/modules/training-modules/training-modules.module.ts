@@ -8,7 +8,7 @@ import { TrainingModulesController } from './training-modules.controller.js';
 import { UserRoleAssignment } from '../../../shared/rbac/user-role-assignments/entities/user-role-assignment.entity.js';
 import { RolesGuard } from '../../../shared/rbac/roles/guards/roles.guard.js';
 import { ModuleSection } from '../module-sections/entities/module-section.entity.js';
-
+import { LearningMaterial } from '../learning-materials/entities/learning-material.entity.js';
 
 @Module({
   imports: [
@@ -16,6 +16,7 @@ import { ModuleSection } from '../module-sections/entities/module-section.entity
       TrainingModule,
       ModuleSection,
       UserRoleAssignment,
+      LearningMaterial,
     ]),
   ],
   controllers: [TrainingModulesController],

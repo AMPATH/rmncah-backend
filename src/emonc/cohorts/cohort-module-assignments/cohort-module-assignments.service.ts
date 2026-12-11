@@ -1,3 +1,4 @@
+
 import {
   Injectable,
   NotFoundException,
@@ -39,7 +40,7 @@ export class CohortModuleAssignmentsService {
     private readonly audit: AuditService,
   ) {}
 
-  // Retrieve all published training modules with their active sections
+  // Retrieve all published training modules with active sections and materials
   async findPublishedModules(): Promise<TrainingModule[]> {
     return this.trainingModuleRepository
       .createQueryBuilder('module')
@@ -48,6 +49,12 @@ export class CohortModuleAssignmentsService {
         'section',
         'section.isActive = :isActive',
         { isActive: true },
+      )
+      .leftJoinAndSelect(
+        'module.learningMaterials',
+        'material',
+        'material.isActive = :materialIsActive',
+        { materialIsActive: true },
       )
       .where('module.status = :status', {
         status: TrainingModuleStatus.PUBLISHED,
@@ -73,7 +80,6 @@ export class CohortModuleAssignmentsService {
       );
     }
 
-    // Ensure only the assigned mentor can manage the cohort
     if (cohort.mentorId !== assignedBy) {
       throw new ForbiddenException(
         'You are not authorized to assign modules to this cohort',
@@ -172,7 +178,12 @@ export class CohortModuleAssignmentsService {
         'section.isActive = :isActive',
         { isActive: true },
       )
-      .leftJoinAndSelect('section.learningMaterials', 'material')
+      .leftJoinAndSelect(
+        'module.learningMaterials',
+        'material',
+        'material.isActive = :materialIsActive',
+        { materialIsActive: true },
+      )
       .leftJoinAndSelect('assignment.assigner', 'assigner')
       .where('assignment.cohortId = :cohortId', { cohortId })
       .orderBy('assignment.assignedAt', 'DESC')
@@ -196,7 +207,6 @@ export class CohortModuleAssignmentsService {
       );
     }
 
-    // Ensure only the assigned mentor can remove the module
     if (cohort.mentorId !== assignedBy) {
       throw new ForbiddenException(
         'You are not authorized to remove modules from this cohort',

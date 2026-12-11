@@ -6,14 +6,12 @@ import {
   Index,
   JoinColumn,
   ManyToOne,
-  OneToMany,
   PrimaryGeneratedColumn,
   UpdateDateColumn,
 } from 'typeorm';
 
 import type { Relation } from 'typeorm';
 
-import { LearningMaterial } from '../../learning-materials/entities/learning-material.entity.js';
 import { TrainingModule } from '../../training-modules/entities/training-module.entity.js';
 
 @Entity('module_sections')
@@ -36,21 +34,21 @@ export class ModuleSection {
 
   @Column({ type: 'varchar', length: 36 })
   trainingModuleId: string;
-//relationships
-   // Relationships
+
   @ManyToOne(
     () => TrainingModule,
     (trainingModule) => trainingModule.sections,
-    { onDelete: 'CASCADE' },
+    {
+      nullable: false,
+      onDelete: 'CASCADE',
+    },
   )
-  @JoinColumn({ name: 'trainingModuleId' })
+  @JoinColumn({
+    name: 'trainingModuleId',
+    referencedColumnName: 'id',
+  })
   trainingModule: Relation<TrainingModule>;
 
-  @OneToMany(
-    () => LearningMaterial,
-    (learningMaterial) => learningMaterial.moduleSection,
-  )
-  learningMaterials: Relation<LearningMaterial[]>;
   @CreateDateColumn({ type: 'datetime' })
   createdAt: Date;
 

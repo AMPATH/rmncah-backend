@@ -17,10 +17,15 @@ import {
 import { LearningMaterialType } from '../enums/learning-material-type.enum.js';
 
 export class CreateLearningMaterialDto {
-  @Transform(({ value }) => String(value).trim())
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim() : value,
+  )
   @IsUUID()
-  moduleSectionId: string;
+  trainingModuleId: string;
 
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim() : value,
+  )
   @IsString()
   @IsNotEmpty()
   @MaxLength(200)
@@ -30,15 +35,24 @@ export class CreateLearningMaterialDto {
   @IsString()
   description?: string;
 
-  @Transform(({ value }) => String(value).trim().toUpperCase())
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim().toUpperCase() : value,
+  )
   @IsEnum(LearningMaterialType)
   type: LearningMaterialType;
 
-  // Required for VIDEO materials
+  // Required for VIDEO materials.
   @ValidateIf((dto) => dto.type === LearningMaterialType.VIDEO)
   @IsUrl()
   @IsNotEmpty()
   externalUrl?: string;
+
+  // Required for VIDEO materials to support playback tracking.
+  @ValidateIf((dto) => dto.type === LearningMaterialType.VIDEO)
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  durationSeconds?: number;
 
   @IsOptional()
   @Type(() => Number)

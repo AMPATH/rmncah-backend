@@ -17,6 +17,7 @@ import { AccountStatus } from '../../../../shared/users/enum/users.enum.js';
 
 import { MentorReportService } from '../../mentor/mentor-report/mentor-report.service.js';
 import { ReportsService } from '../../reports/reports.service.js';
+import { ProgressStatus } from '../../../progress/enums/progress-status.enum.js';
 
 @Injectable()
 export class ProgramLeadReportService {
@@ -411,9 +412,9 @@ export class ProgramLeadReportService {
 
           moduleEntry.totalProgressRecords += 1;
 
-          if (moduleProgress.status === 'completed') {
+          if (moduleProgress.status === ProgressStatus.COMPLETED) {
             moduleEntry.completedProgressRecords += 1;
-          } else if (moduleProgress.status === 'in_progress') {
+          } else if (moduleProgress.status === ProgressStatus.IN_PROGRESS) {
             moduleEntry.inProgressRecords += 1;
           } else {
             moduleEntry.notStartedRecords += 1;

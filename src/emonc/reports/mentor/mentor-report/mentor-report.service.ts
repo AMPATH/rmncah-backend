@@ -15,6 +15,7 @@ import { AssessmentAttempt } from '../../../modules/assessments/entities/assessm
 import { ModuleAssessment } from '../../../modules/assessments/entities/module-assessment.entity.js';
 
 import { ReportsService } from '../../reports/reports.service.js';
+import { ProgressStatus } from '../../../progress/enums/progress-status.enum.js';
 
 @Injectable()
 export class MentorReportService {
@@ -338,15 +339,15 @@ export class MentorReportService {
           totalModules: modules.length,
 
           completedModules: modules.filter(
-            (module) => module.status === 'completed',
+            (module) => module.status === ProgressStatus.COMPLETED,
           ).length,
 
           inProgressModules: modules.filter(
-            (module) => module.status === 'in_progress',
+            (module) => module.status === ProgressStatus.IN_PROGRESS,
           ).length,
 
           notStartedModules: modules.filter(
-            (module) => module.status === 'not_started',
+            (module) => module.status === ProgressStatus.NOT_STARTED,
           ).length,
 
           averageProgressPercentage:
@@ -441,15 +442,15 @@ export class MentorReportService {
         averageProgressPercentage: totalProgress,
 
         completedModules: progressRecords.filter(
-          (progress) => progress.status === 'completed',
+          (progress) => progress.status === ProgressStatus.COMPLETED,
         ).length,
 
         inProgressModules: progressRecords.filter(
-          (progress) => progress.status === 'in_progress',
+          (progress) => progress.status === ProgressStatus.IN_PROGRESS,
         ).length,
 
         notStartedModules: progressRecords.filter(
-          (progress) => progress.status === 'not_started',
+          (progress) => progress.status === ProgressStatus.NOT_STARTED,
         ).length,
 
         totalAssessmentAttempts: attempts.length,

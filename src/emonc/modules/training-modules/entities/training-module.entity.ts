@@ -4,13 +4,15 @@ import {
   CreateDateColumn,
   Entity,
   Index,
+  OneToMany,
   PrimaryGeneratedColumn,
   UpdateDateColumn,
 } from 'typeorm';
-import { OneToMany } from 'typeorm';
+
 import type { Relation } from 'typeorm';
 
 import { ModuleSection } from '../../module-sections/entities/module-section.entity.js';
+import { LearningMaterial } from '../../learning-materials/entities/learning-material.entity.js';
 
 import { TrainingModuleStatus } from '../enum/training-module-status.enum.js';
 
@@ -39,19 +41,26 @@ export class TrainingModule {
   })
   status: TrainingModuleStatus;
 
- @Column({ type: 'datetime', nullable: true })
-publishedAt: Date | null;
- 
+  @Column({ type: 'datetime', nullable: true })
+  publishedAt: Date | null;
+
   @CreateDateColumn({ type: 'datetime' })
   createdAt: Date;
 
   @UpdateDateColumn({ type: 'datetime' })
   updatedAt: Date;
 
-  //relationships
+  // Module sections.
   @OneToMany(
-  () => ModuleSection,
-  (section) => section.trainingModule,
-)
-sections: Relation<ModuleSection[]>;
+    () => ModuleSection,
+    (section) => section.trainingModule,
+  )
+  sections: Relation<ModuleSection[]>;
+
+  // Learning materials shared across all sections in this module.
+  @OneToMany(
+    () => LearningMaterial,
+    (material) => material.trainingModule,
+  )
+  learningMaterials: Relation<LearningMaterial[]>;
 }

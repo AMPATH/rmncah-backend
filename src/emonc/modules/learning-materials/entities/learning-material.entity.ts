@@ -12,11 +12,11 @@ import {
 
 import type { Relation } from 'typeorm';
 
-import { ModuleSection } from '../../module-sections/entities/module-section.entity.js';
+import { TrainingModule } from '../../training-modules/entities/training-module.entity.js';
 import { LearningMaterialType } from '../enums/learning-material-type.enum.js';
 
 @Entity('learning_materials')
-@Index(['moduleSectionId'])
+@Index('IDX_learning_materials_trainingModuleId', ['trainingModuleId'])
 export class LearningMaterial {
   @PrimaryGeneratedColumn('uuid')
   id: string;
@@ -33,7 +33,7 @@ export class LearningMaterial {
   })
   type: LearningMaterialType;
 
-  // Used for uploaded e-books and slides
+  // Used for uploaded e-books and slides.
   @Column({ type: 'varchar', length: 500, nullable: true })
   fileUrl: string | null;
 
@@ -46,21 +46,16 @@ export class LearningMaterial {
   @Column({ type: 'bigint', nullable: true })
   fileSize: number | null;
 
-  // Used for external video links
+  // Used for external video links.
   @Column({ type: 'varchar', length: 1000, nullable: true })
   externalUrl: string | null;
-//to get the percentage of tehe video duration
-  @Column({
-  type: 'int',
-  nullable: true,
-})
-durationSeconds: number | null;
 
-@Column({
-  type: 'boolean',
-  default: true,
-})
-isRequired: boolean;
+  // Used to track video playback progress.
+  @Column({ type: 'int', nullable: true })
+  durationSeconds: number | null;
+
+  @Column({ type: 'boolean', default: true })
+  isRequired: boolean;
 
   @Column({ type: 'int', default: 1 })
   displayOrder: number;
@@ -69,15 +64,22 @@ isRequired: boolean;
   isActive: boolean;
 
   @Column({ type: 'varchar', length: 36 })
-  moduleSectionId: string;
+  trainingModuleId: string;
 
   @ManyToOne(
-    () => ModuleSection,
-    (moduleSection) => moduleSection.learningMaterials,
-    { onDelete: 'CASCADE' },
+    () => TrainingModule,
+    (trainingModule) => trainingModule.learningMaterials,
+    {
+      nullable: false,
+      onDelete: 'CASCADE',
+    },
   )
-  @JoinColumn({ name: 'moduleSectionId' })
-  moduleSection: Relation<ModuleSection>;
+  @JoinColumn({
+    name: 'trainingModuleId',
+    referencedColumnName: 'id',
+    foreignKeyConstraintName: 'FK_learning_materials_training_module',
+  })
+  trainingModule: Relation<TrainingModule>;
 
   @CreateDateColumn({ type: 'datetime' })
   createdAt: Date;
