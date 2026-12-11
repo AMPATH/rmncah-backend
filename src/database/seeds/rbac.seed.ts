@@ -159,6 +159,66 @@ const permissions = [
    */
 
   {
+    code: 'platform.facilities.import',
+    name: 'Import Locations',
+    description: 'Download templates and bulk import facilities and community units.',
+    module: SystemModule.PLATFORM,
+  },
+  {
+    code: 'platform.facilities.create',
+    name: 'Create Facilities',
+    description: 'Register new health facilities.',
+    module: SystemModule.PLATFORM,
+  },
+  {
+    code: 'platform.facilities.read',
+    name: 'View Facilities',
+    description: 'View and search facility master data.',
+    module: SystemModule.PLATFORM,
+  },
+  {
+    code: 'platform.facilities.update',
+    name: 'Update Facilities',
+    description: 'Update facility master data.',
+    module: SystemModule.PLATFORM,
+  },
+  {
+    code: 'platform.facilities.activate',
+    name: 'Activate Facilities',
+    description: 'Reactivate inactive facilities.',
+    module: SystemModule.PLATFORM,
+  },
+  {
+    code: 'platform.facilities.deactivate',
+    name: 'Deactivate Facilities',
+    description: 'Deactivate facilities after reviewing their Community Units.',
+    module: SystemModule.PLATFORM,
+  },
+  {
+    code: 'platform.community_units.create',
+    name: 'Create Community Units',
+    description: 'Register Community Units under facilities.',
+    module: SystemModule.PLATFORM,
+  },
+  {
+    code: 'platform.community_units.read',
+    name: 'View Community Units',
+    description: 'View and search Community Unit master data.',
+    module: SystemModule.PLATFORM,
+  },
+  {
+    code: 'platform.community_units.update',
+    name: 'Update Community Units',
+    description: 'Update Community Unit details and operational status.',
+    module: SystemModule.PLATFORM,
+  },
+  {
+    code: 'platform.community_units.delete',
+    name: 'Delete Community Units',
+    description: 'Soft-delete Community Unit records.',
+    module: SystemModule.PLATFORM,
+  },
+  {
     code: 'platform.users.create',
     name: 'Create Users',
     description: 'Create platform user accounts.',
@@ -744,6 +804,16 @@ const rolePermissionMappings: Record<string, string[]> = {
     'platform.organization_assignments.revoke',
     'platform.recommendation_escalations.read',
     'platform.audit_logs.read',
+    'platform.facilities.import',
+    'platform.facilities.create',
+    'platform.facilities.read',
+    'platform.facilities.update',
+    'platform.facilities.activate',
+    'platform.facilities.deactivate',
+    'platform.community_units.create',
+    'platform.community_units.read',
+    'platform.community_units.update',
+    'platform.community_units.delete',
   ],
 
   /*
