@@ -870,28 +870,28 @@
     "countyCode": "025"
   },
   {
-    "name": "TRANS NZOIA WEST",
-    "code": "2601",
-    "countyCode": "026"
-  },
-  {
-    "name": "TRANS NZOIA EAST",
-    "code": "2602",
-    "countyCode": "026"
-  },
-  {
-    "name": "KWANZA",
-    "code": "2603",
+    "name": "CHERANGANY",
+    "code": "02601",
     "countyCode": "026"
   },
   {
     "name": "ENDEBESS",
-    "code": "2604",
+    "code": "02602",
     "countyCode": "026"
   },
   {
     "name": "KIMININI",
-    "code": "2605",
+    "code": "02603",
+    "countyCode": "026"
+  },
+  {
+    "name": "KWANZA",
+    "code": "02604",
+    "countyCode": "026"
+  },
+  {
+    "name": "SABOTI",
+    "code": "02605",
     "countyCode": "026"
   },
   {
