@@ -56,4 +56,7 @@ export class AssignedEscalationResponseDto {
 
   @ApiProperty()
   responsibleUserName: string;
+
+  @ApiProperty({ format: 'uuid', nullable: true, type: String })
+  facilityId: string | null;
 }
