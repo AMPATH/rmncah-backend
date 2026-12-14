@@ -114,12 +114,20 @@ export class RecommendationAssignmentsService {
       throw new NotFoundException('Recommendation was not found.');
     }
 
-    // Enforce the caller's normal case-data access scope.
-    const caseRecord = await this.casesService.findOne(
-      recommendation.caseId,
+    // Enforce normal case scope except for the coordinator handling
+    // an open escalation, whose escalation assignment provides access.
+    const caseRecord = (await this.isHandlingCoordinator(
+      recommendationId,
       userId,
-      organizationAssignmentId,
-    );
+    ))
+      ? await this.recommendationRepository.manager
+          .getRepository(Case)
+          .findOneOrFail({ where: { id: recommendation.caseId } })
+      : await this.casesService.findOne(
+          recommendation.caseId,
+          userId,
+          organizationAssignmentId,
+        );
 
     const responsibleFacilityId =
       caseRecord.responsibleFacilityId ?? caseRecord.facilityId;
@@ -1336,6 +1344,43 @@ export class RecommendationAssignmentsService {
         'Your selected active organisation assignment must match this recommendation assignment target.',
       );
     }
+  }
+
+  // The PCN Coordinator assigned to an open escalation of the current assignment.
+  private async isHandlingCoordinator(
+    recommendationId: string,
+    userId: string,
+  ): Promise<boolean> {
+    const manager = this.recommendationRepository.manager;
+
+    const current = await manager
+      .getRepository(CaseRecommendationAssignment)
+      .createQueryBuilder('assignment')
+      .leftJoin(
+        CaseRecommendationAssignment,
+        'successor',
+        'successor.previousAssignmentId = assignment.id',
+      )
+      .where('assignment.recommendationId = :recommendationId', {
+        recommendationId,
+      })
+      .andWhere('successor.id IS NULL')
+      .getOne();
+
+    if (!current) return false;
+
+    const escalation = await manager
+      .getRepository(RecommendationEscalation)
+      .findOne({
+        where: {
+          assignmentId: current.id,
+          status: RecommendationEscalationStatus.OPEN,
+          assignedCoordinatorUserId: userId,
+        },
+        select: { id: true },
+      });
+
+    return Boolean(escalation);
   }
 
   /**

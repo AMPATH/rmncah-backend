@@ -43,8 +43,8 @@ export class ChangeLearningMaterialProgressToModuleLevel1796920000000
     // Ensure every existing section progress record can be mapped.
     const unmappedRecords = await queryRunner.query(`
       SELECT COUNT(*) AS total
-      FROM learningmaterialprogress lmp
-      LEFT JOIN sectionprogress sp
+      FROM learningMaterialProgress lmp
+      LEFT JOIN sectionProgress sp
         ON sp.id = lmp.sectionProgressId
       WHERE sp.id IS NULL
     `);
@@ -61,8 +61,8 @@ export class ChangeLearningMaterialProgressToModuleLevel1796920000000
         sp.progressId,
         lmp.learningMaterialId,
         COUNT(*) AS total
-      FROM learningmaterialprogress lmp
-      INNER JOIN sectionprogress sp
+      FROM learningMaterialProgress lmp
+      INNER JOIN sectionProgress sp
         ON sp.id = lmp.sectionProgressId
       GROUP BY sp.progressId, lmp.learningMaterialId
       HAVING COUNT(*) > 1
@@ -99,8 +99,8 @@ export class ChangeLearningMaterialProgressToModuleLevel1796920000000
 
     // Convert SectionProgress IDs into their parent Progress IDs.
     await queryRunner.query(`
-      UPDATE learningmaterialprogress lmp
-      INNER JOIN sectionprogress sp
+      UPDATE learningMaterialProgress lmp
+      INNER JOIN sectionProgress sp
         ON sp.id = lmp.sectionProgressId
       SET lmp.sectionProgressId = sp.progressId
     `);
@@ -139,7 +139,7 @@ export class ChangeLearningMaterialProgressToModuleLevel1796920000000
       new TableForeignKey({
         name: 'FK_material_progress_progress',
         columnNames: ['progressId'],
-        referencedTableName: 'learningprogress',
+        referencedTableName: 'learningProgress',
         referencedColumnNames: ['id'],
         onDelete: 'CASCADE',
       }),
@@ -165,7 +165,7 @@ export class ChangeLearningMaterialProgressToModuleLevel1796920000000
     // SectionProgress IDs once records have been created.
     const records = await queryRunner.query(`
       SELECT COUNT(*) AS total
-      FROM learningmaterialprogress
+      FROM learningMaterialProgress
     `);
 
     if (Number(records[0].total) > 0) {
@@ -227,7 +227,7 @@ export class ChangeLearningMaterialProgressToModuleLevel1796920000000
       new TableForeignKey({
         name: 'FK_material_progress_section',
         columnNames: ['sectionProgressId'],
-        referencedTableName: 'sectionprogress',
+        referencedTableName: 'sectionProgress',
         referencedColumnNames: ['id'],
         onDelete: 'CASCADE',
       }),

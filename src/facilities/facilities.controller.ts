@@ -1,8 +1,4 @@
-import {
-  ApiBearerAuth,
-  ApiOperation,
-  ApiTags,
-} from '@nestjs/swagger';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 
 import {
   Controller,
@@ -15,6 +11,7 @@ import {
   ParseUUIDPipe,
   Req,
   UseGuards,
+  Headers,
 } from '@nestjs/common';
 
 import { FacilitiesService } from './facilities.service.js';
@@ -97,6 +94,36 @@ export class FacilitiesController {
   @Get()
   findAll(@Query() query: ListFacilitiesQueryDto) {
     return this.facilitiesService.findAll(query);
+  }
+
+  @ApiOperation({ summary: 'Retrieve facilities available to the MPDSR user' })
+  @RequirePermissions(SystemModule.MPDSR, 'mpdsr.facilities.read')
+  @Get('mpdsr')
+  findAllForMpdsr(
+    @Query() query: ListFacilitiesQueryDto,
+    @Req() req: AuthenticatedRequest,
+    @Headers('x-organization-assignment-id') assignmentId: string,
+  ) {
+    return this.facilitiesService.findAllForMpdsr(
+      query,
+      req.user.id,
+      assignmentId,
+    );
+  }
+
+  @ApiOperation({ summary: 'Retrieve facilities available to the EmONC user' })
+  @RequirePermissions(SystemModule.EMONC, 'emonc.facilities.read')
+  @Get('emonc')
+  findAllForEmonc(
+    @Query() query: ListFacilitiesQueryDto,
+    @Req() req: AuthenticatedRequest,
+    @Headers('x-organization-assignment-id') assignmentId: string,
+  ) {
+    return this.facilitiesService.findAllForEmonc(
+      query,
+      req.user.id,
+      assignmentId,
+    );
   }
 
   @ApiOperation({ summary: 'Retrieve a specific facility' })

@@ -1,8 +1,4 @@
-import {
-  ApiBearerAuth,
-  ApiOperation,
-  ApiTags,
-} from '@nestjs/swagger';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 
 import {
   Controller,
@@ -16,6 +12,7 @@ import {
   ParseUUIDPipe,
   Req,
   UseGuards,
+  Headers,
 } from '@nestjs/common';
 
 import { CommunityUnitsService } from './community-units.service.js';
@@ -97,6 +94,23 @@ export class CommunityUnitsController {
   @Get()
   findAll(@Query() query: ListCommunityUnitsQueryDto) {
     return this.communityUnitsService.findAll(query);
+  }
+
+  @ApiOperation({
+    summary: 'Retrieve community units available to the MPDSR user',
+  })
+  @RequirePermissions(SystemModule.MPDSR, 'mpdsr.community_units.read')
+  @Get('mpdsr')
+  findAllForMpdsr(
+    @Query() query: ListCommunityUnitsQueryDto,
+    @Req() request: AuthenticatedRequest,
+    @Headers('x-organization-assignment-id') assignmentId: string,
+  ) {
+    return this.communityUnitsService.findAllForMpdsr(
+      query,
+      request.user.id,
+      assignmentId,
+    );
   }
 
   @ApiOperation({ summary: 'Retrieve a specific community unit' })

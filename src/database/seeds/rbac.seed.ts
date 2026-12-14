@@ -56,6 +56,15 @@ const roles = [
     organizationLevel: OrganizationLevel.FACILITY,
   },
   {
+    code: 'FACILITY_IN_CHARGE',
+    name: 'Facility In-Charge',
+    description:
+      'Provides facility-level leadership and oversight of MPDSR activities within the assigned facility.',
+    module: SystemModule.MPDSR,
+    scopeType: RoleScopeType.ORGANIZATION,
+    organizationLevel: OrganizationLevel.FACILITY,
+  },
+  {
     code: 'PCN_COORDINATOR',
     name: 'PCN Coordinator',
     description:
@@ -319,6 +328,29 @@ const permissions = [
   },
 
   /*
+   * MPDSR - LOCATION LOOKUPS
+   */
+
+  {
+    code: 'mpdsr.locations.read',
+    name: 'View Operational Locations',
+    description: 'View locations permitted by the user organizational scope for MPDSR workflows.',
+    module: SystemModule.MPDSR,
+  },
+  {
+    code: 'mpdsr.facilities.read',
+    name: 'View Operational Facilities',
+    description: 'View facilities permitted by the user organizational scope for MPDSR workflows.',
+    module: SystemModule.MPDSR,
+  },
+  {
+    code: 'mpdsr.community_units.read',
+    name: 'View Operational Community Units',
+    description: 'View community units permitted by the user organizational scope for MPDSR workflows.',
+    module: SystemModule.MPDSR,
+  },
+
+  /*
    * MPDSR - CASES
    */
 
@@ -524,6 +556,18 @@ const permissions = [
     description:
       'Claim open recommendation escalations that have no assigned PCN Coordinator.',
     module: SystemModule.MPDSR,
+  },
+
+  /*
+   * EMONC - OPERATIONAL LOCATIONS
+   */
+
+  {
+    code: 'emonc.facilities.read',
+    name: 'View Operational Facilities',
+    description:
+      'View active facilities permitted by the user organizational scope for EmONC workflows.',
+    module: SystemModule.EMONC,
   },
 
   /*
@@ -850,6 +894,9 @@ const rolePermissionMappings: Record<string, string[]> = {
     'mpdsr.recommendations.read',
     'mpdsr.recommendations.accept',
     'mpdsr.recommendations.mark_done',
+    'mpdsr.locations.read',
+    'mpdsr.facilities.read',
+    'mpdsr.community_units.read',
   ],
 
   FACILITY_REPORTER: [
@@ -862,6 +909,9 @@ const rolePermissionMappings: Record<string, string[]> = {
     'mpdsr.recommendations.accept',
     'mpdsr.recommendations.mark_done',
     'mpdsr.recommendations.update',
+    'mpdsr.locations.read',
+    'mpdsr.facilities.read',
+    'mpdsr.community_units.read',
   ],
 
   FACILITY_CHAIR: [
@@ -880,8 +930,16 @@ const rolePermissionMappings: Record<string, string[]> = {
     'mpdsr.recommendations.request_correction',
     'mpdsr.reports.read',
     'mpdsr.escalation_matrix.read',
+    'mpdsr.locations.read',
+    'mpdsr.facilities.read',
+    'mpdsr.community_units.read',
   ],
 
+  FACILITY_IN_CHARGE: [
+    'mpdsr.locations.read',
+    'mpdsr.facilities.read',
+    'mpdsr.community_units.read',
+  ],
 
   PCN_COORDINATOR: [
     'mpdsr.recommendation_escalations.read',
@@ -895,6 +953,9 @@ const rolePermissionMappings: Record<string, string[]> = {
     'mpdsr.recommendations.accept',
     'mpdsr.recommendations.mark_done',
     'mpdsr.reports.read',
+    'mpdsr.locations.read',
+    'mpdsr.facilities.read',
+    'mpdsr.community_units.read',
   ],
 
   COUNTY_SURVEILLANCE_LEAD: [
@@ -906,6 +967,9 @@ const rolePermissionMappings: Record<string, string[]> = {
     'mpdsr.reports.read',
     'mpdsr.reports.export',
     'mpdsr.escalation_matrix.read',
+    'mpdsr.locations.read',
+    'mpdsr.facilities.read',
+    'mpdsr.community_units.read',
   ],
 
   /*
@@ -923,6 +987,7 @@ const rolePermissionMappings: Record<string, string[]> = {
 
   COUNTY_MENTOR_RH: [
     'emonc.users.create_mentor_mentee',
+    'emonc.facilities.read',
     'emonc.modules.read',
     'emonc.cohorts.read',
     'emonc.cohorts.review',
@@ -943,6 +1008,7 @@ const rolePermissionMappings: Record<string, string[]> = {
   ],
 
   MENTOR: [
+    'emonc.facilities.read',
     'emonc.modules.read',
     'emonc.cohorts.create',
     'emonc.cohorts.read',
