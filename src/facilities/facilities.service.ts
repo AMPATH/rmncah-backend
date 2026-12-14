@@ -3,14 +3,17 @@ import {
   NotFoundException,
   ConflictException,
   BadRequestException,
+  ForbiddenException,
 } from '@nestjs/common';
 
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, Repository } from 'typeorm';
+import { DataSource, IsNull, Repository } from 'typeorm';
 
 import { Facility } from './entities/facility.entity.js';
 import { SubCounty } from '../locations/sub-counties/entities/sub-county.entity.js';
 import { CommunityUnit } from '../locations/community-units/entities/community-unit.entity.js';
+import { UserOrganizationAssignment } from '../shared/user-organization-assignments/entities/user-organization-assignment.entity.js';
+import { OrganizationLevel } from '../shared/user-organization-assignments/enum/organization-level.enum.js';
 
 import { CreateFacilityDto } from './dto/create-facility.dto.js';
 import { UpdateFacilityDto } from './dto/update-facility.dto.js';
@@ -27,6 +30,9 @@ export class FacilitiesService {
 
     @InjectRepository(CommunityUnit)
     private readonly communityUnitRepository: Repository<CommunityUnit>,
+
+    @InjectRepository(UserOrganizationAssignment)
+    private readonly assignmentRepository: Repository<UserOrganizationAssignment>,
 
     private readonly dataSource: DataSource,
   ) {}
@@ -114,7 +120,10 @@ export class FacilitiesService {
   }
 
   // LIST FACILITIES
-  async findAll(query: ListFacilitiesQueryDto) {
+  async findAll(
+    query: ListFacilitiesQueryDto,
+    scope?: { facilityId?: string },
+  ) {
     const page = Math.max(Number(query.page) || 1, 1);
 
     const limit = Math.min(Math.max(Number(query.limit) || 10, 1), 100);
@@ -173,6 +182,13 @@ export class FacilitiesService {
       });
     }
 
+    // Additional server-enforced scope for operational programme lookups.
+    if (scope?.facilityId) {
+      queryBuilder.andWhere('facility.id = :scopeFacilityId', {
+        scopeFacilityId: scope.facilityId,
+      });
+    }
+
     // Preserve the existing active-only default unless an explicit
     // status filter is supplied. The new status filter takes precedence
     // over the legacy isActive query parameter.
@@ -226,6 +242,114 @@ export class FacilitiesService {
       limit,
       totalPages: Math.ceil(total / limit),
     };
+  }
+
+  // MPDSR operational facility lookup.
+  async findAllForMpdsr(
+    query: ListFacilitiesQueryDto,
+    userId: string,
+    assignmentId: string,
+  ) {
+    return this.findAllForOperationalModule(query, userId, assignmentId);
+  }
+
+  // EmONC operational facility lookup. EmONC does not expose community units.
+  async findAllForEmonc(
+    query: ListFacilitiesQueryDto,
+    userId: string,
+    assignmentId: string,
+  ) {
+    return this.findAllForOperationalModule(query, userId, assignmentId);
+  }
+
+  // Shared assignment validation and database-level facility scoping.
+  private async findAllForOperationalModule(
+    query: ListFacilitiesQueryDto,
+    userId: string,
+    assignmentId: string,
+  ) {
+    const assignment = await this.assignmentRepository.findOne({
+      where: {
+        id: assignmentId,
+        userId,
+        endDate: IsNull(),
+      },
+    });
+
+    if (!assignment) {
+      throw new ForbiddenException(
+        'The selected organization assignment is invalid or inactive',
+      );
+    }
+
+    // Operational lookups only expose active facilities.
+    const scopedQuery: ListFacilitiesQueryDto = {
+      ...query,
+      status: 'active',
+    };
+
+    let facilityId: string | undefined;
+
+    switch (assignment.level) {
+      case OrganizationLevel.COUNTY:
+        if (!assignment.countyId) {
+          throw new ForbiddenException('Invalid county assignment');
+        }
+
+        // The assignment's county always takes precedence over request filters.
+        scopedQuery.countyId = assignment.countyId;
+        scopedQuery.subCountyId = undefined;
+        break;
+
+      case OrganizationLevel.SUB_COUNTY:
+        if (!assignment.subCountyId) {
+          throw new ForbiddenException('Invalid sub-county assignment');
+        }
+
+        // The assignment's sub-county always takes precedence over request filters.
+        scopedQuery.countyId = undefined;
+        scopedQuery.subCountyId = assignment.subCountyId;
+        break;
+
+      case OrganizationLevel.FACILITY:
+        if (!assignment.facilityId) {
+          throw new ForbiddenException('Invalid facility assignment');
+        }
+
+        facilityId = assignment.facilityId;
+        scopedQuery.countyId = undefined;
+        scopedQuery.subCountyId = undefined;
+        break;
+
+      case OrganizationLevel.COMMUNITY: {
+        if (!assignment.communityUnitId) {
+          throw new ForbiddenException('Invalid community assignment');
+        }
+
+        const communityUnit = await this.communityUnitRepository.findOne({
+          where: { id: assignment.communityUnitId },
+        });
+
+        if (!communityUnit) {
+          throw new ForbiddenException(
+            'The assigned community unit is no longer available',
+          );
+        }
+
+        // A community assignment can see its parent facility only.
+        facilityId = communityUnit.facilityId;
+        scopedQuery.countyId = undefined;
+        scopedQuery.subCountyId = undefined;
+        break;
+      }
+
+      default:
+        throw new ForbiddenException(
+          'Unsupported organization assignment level',
+        );
+    }
+
+    return this.findAll(scopedQuery, { facilityId });
   }
 
   // GET ONE FACILITY
