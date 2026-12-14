@@ -1217,6 +1217,8 @@ export class RecommendationEscalationsService {
         assignmentStatus: assignment.status,
         responsibleUserId: responsibleUser.id,
         responsibleUserName: `${responsibleUser.firstName} ${responsibleUser.lastName}`,
+        facilityId:
+          caseRecord.responsibleFacilityId ?? caseRecord.facilityId ?? null,
       };
     });
   }
