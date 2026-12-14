@@ -56,6 +56,15 @@ const roles = [
     organizationLevel: OrganizationLevel.FACILITY,
   },
   {
+    code: 'FACILITY_IN_CHARGE',
+    name: 'Facility In-Charge',
+    description:
+      'Provides facility-level leadership and oversight of MPDSR activities within the assigned facility.',
+    module: SystemModule.MPDSR,
+    scopeType: RoleScopeType.ORGANIZATION,
+    organizationLevel: OrganizationLevel.FACILITY,
+  },
+  {
     code: 'PCN_COORDINATOR',
     name: 'PCN Coordinator',
     description:
@@ -550,6 +559,18 @@ const permissions = [
   },
 
   /*
+   * EMONC - OPERATIONAL LOCATIONS
+   */
+
+  {
+    code: 'emonc.facilities.read',
+    name: 'View Operational Facilities',
+    description:
+      'View active facilities permitted by the user organizational scope for EmONC workflows.',
+    module: SystemModule.EMONC,
+  },
+
+  /*
    * EMONC - MODULES
    */
 
@@ -966,6 +987,7 @@ const rolePermissionMappings: Record<string, string[]> = {
 
   COUNTY_MENTOR_RH: [
     'emonc.users.create_mentor_mentee',
+    'emonc.facilities.read',
     'emonc.modules.read',
     'emonc.cohorts.read',
     'emonc.cohorts.review',
@@ -986,6 +1008,7 @@ const rolePermissionMappings: Record<string, string[]> = {
   ],
 
   MENTOR: [
+    'emonc.facilities.read',
     'emonc.modules.read',
     'emonc.cohorts.create',
     'emonc.cohorts.read',
