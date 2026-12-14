@@ -22,7 +22,10 @@ import {
 
 import { CurrentUser } from '../../auth/decorators/current-user.decorator.js';
 import type { AuthenticatedUser } from '../../auth/interfaces/authenticated-user.interface.js';
-import { RequirePermissions } from '../../shared/rbac/authorization/decorators/permissions.decorator.js';
+import {
+  RequirePermissions,
+  RequireAnyPermissions,
+} from '../../shared/rbac/authorization/decorators/permissions.decorator.js';
 import { PermissionsGuard } from '../../shared/rbac/authorization/guards/permissions.guard.js';
 import { SystemModule } from '../../shared/rbac/enum/system-module.enum.js';
 
@@ -166,7 +169,11 @@ export class RecommendationAssignmentsController {
   })
   @Get(':recommendationId/eligible-assignees')
   // Chair, current holder or escalation coordinator; checked in the service.
-  @RequirePermissions(SystemModule.MPDSR, 'mpdsr.recommendations.read')
+  @RequireAnyPermissions(
+    SystemModule.MPDSR,
+    'mpdsr.recommendations.read',
+    'mpdsr.recommendations.reassign',
+  )
   getEligibleAssignees(
     @Param('recommendationId', new ParseUUIDPipe())
     recommendationId: string,
