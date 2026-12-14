@@ -3,10 +3,11 @@ import {
   NotFoundException,
   ConflictException,
   BadRequestException,
+  ForbiddenException,
 } from '@nestjs/common';
 
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, Repository } from 'typeorm';
+import { DataSource, IsNull, Repository } from 'typeorm';
 
 import { CommunityUnit } from './entities/community-unit.entity.js';
 
@@ -14,12 +15,17 @@ import { CreateCommunityUnitDto } from './dto/create-community-unit.dto.js';
 import { UpdateCommunityUnitDto } from './dto/update-community-unit.dto.js';
 import { ListCommunityUnitsQueryDto } from './dto/list-community-units-query.dto.js';
 import { Facility } from '../../facilities/entities/facility.entity.js';
+import { UserOrganizationAssignment } from '../../shared/user-organization-assignments/entities/user-organization-assignment.entity.js';
+import { OrganizationLevel } from '../../shared/user-organization-assignments/enum/organization-level.enum.js';
 
 @Injectable()
 export class CommunityUnitsService {
   constructor(
     @InjectRepository(CommunityUnit)
     private readonly communityUnitRepository: Repository<CommunityUnit>,
+
+    @InjectRepository(UserOrganizationAssignment)
+    private readonly assignmentRepository: Repository<UserOrganizationAssignment>,
 
     private readonly dataSource: DataSource,
   ) {}
@@ -102,7 +108,10 @@ export class CommunityUnitsService {
   }
 
   // LIST COMMUNITY UNITS
-  async findAll(query: ListCommunityUnitsQueryDto) {
+  async findAll(
+    query: ListCommunityUnitsQueryDto,
+    scope?: { communityUnitId?: string },
+  ) {
     const page = Math.max(Number(query.page) || 1, 1);
 
     const limit = Math.min(Math.max(Number(query.limit) || 10, 1), 100);
@@ -165,6 +174,20 @@ export class CommunityUnitsService {
       });
     }
 
+    // Additional server-enforced scope for operational programme lookups.
+    if (scope?.communityUnitId) {
+      queryBuilder.andWhere('communityUnit.id = :scopeCommunityUnitId', {
+        scopeCommunityUnitId: scope.communityUnitId,
+      });
+    }
+
+    // Operational programme lookups must exclude units under inactive facilities.
+    if (scope) {
+      queryBuilder.andWhere('facility.isActive = :scopeFacilityIsActive', {
+        scopeFacilityIsActive: true,
+      });
+    }
+
     // An explicit status filter is intended for administration and
     // therefore includes Community Units under inactive facilities too.
     // Without it, preserve the existing operational default.
@@ -201,6 +224,98 @@ export class CommunityUnitsService {
       limit,
       totalPages: Math.ceil(total / limit),
     };
+  }
+
+  // LIST COMMUNITY UNITS WITH THE AUTHENTICATED USER'S MPDSR ASSIGNMENT SCOPE
+  async findAllForMpdsr(
+    query: ListCommunityUnitsQueryDto,
+    userId: string,
+    assignmentId: string,
+  ) {
+    const assignment = await this.assignmentRepository.findOne({
+      where: {
+        id: assignmentId,
+        userId,
+        endDate: IsNull(),
+      },
+    });
+
+    if (!assignment) {
+      throw new ForbiddenException(
+        'The selected organization assignment is invalid or inactive',
+      );
+    }
+
+    // Operational lookups expose active units under active facilities only.
+    const scopedQuery: ListCommunityUnitsQueryDto = {
+      ...query,
+      status: 'active',
+    };
+
+    let communityUnitId: string | undefined;
+
+    switch (assignment.level) {
+      case OrganizationLevel.COUNTY:
+        if (!assignment.countyId) {
+          throw new ForbiddenException('Invalid county assignment');
+        }
+
+        scopedQuery.countyId = assignment.countyId;
+        scopedQuery.subCountyId = undefined;
+        break;
+
+      case OrganizationLevel.SUB_COUNTY:
+        if (!assignment.subCountyId) {
+          throw new ForbiddenException('Invalid sub-county assignment');
+        }
+
+        scopedQuery.countyId = undefined;
+        scopedQuery.subCountyId = assignment.subCountyId;
+        break;
+
+      case OrganizationLevel.FACILITY:
+        if (!assignment.facilityId) {
+          throw new ForbiddenException('Invalid facility assignment');
+        }
+
+        scopedQuery.facilityId = assignment.facilityId;
+        scopedQuery.countyId = undefined;
+        scopedQuery.subCountyId = undefined;
+        break;
+
+      case OrganizationLevel.COMMUNITY: {
+        if (!assignment.communityUnitId) {
+          throw new ForbiddenException('Invalid community assignment');
+        }
+
+        const assignedUnit = await this.communityUnitRepository.findOne({
+          where: {
+            id: assignment.communityUnitId,
+            isActive: true,
+          },
+        });
+
+        if (!assignedUnit) {
+          throw new ForbiddenException(
+            'The assigned community unit is no longer available',
+          );
+        }
+
+        // Community assignments can access their exact unit, not siblings.
+        communityUnitId = assignedUnit.id;
+        scopedQuery.countyId = undefined;
+        scopedQuery.subCountyId = undefined;
+        scopedQuery.facilityId = undefined;
+        break;
+      }
+
+      default:
+        throw new ForbiddenException(
+          'Unsupported organization assignment level',
+        );
+    }
+
+    return this.findAll(scopedQuery, { communityUnitId });
   }
 
   // GET ONE COMMUNITY UNIT
