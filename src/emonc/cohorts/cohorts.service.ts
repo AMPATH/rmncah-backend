@@ -1,3 +1,4 @@
+
 import {
   Injectable,
   NotFoundException,
@@ -24,7 +25,6 @@ import {
   CohortMembershipStatus,
 } from './enum/cohorts.enum.js';
 
-import { EmailService } from '../../shared/email/email.service.js';
 import { AccountStatus } from '../../shared/users/enum/users.enum.js';
 import { SystemModule } from '../../shared/rbac/enum/system-module.enum.js';
 import { UserRoleAssignment } from '../../shared/rbac/user-role-assignments/entities/user-role-assignment.entity.js';
@@ -32,6 +32,9 @@ import { UserRoleAssignment } from '../../shared/rbac/user-role-assignments/enti
 import { AuditService } from '../../shared/audit/audit.service.js';
 import { AuditAction } from '../../shared/audit/enums/audit-action.enum.js';
 import { AuditModule } from '../../shared/audit/enums/audit-module.enum.js';
+
+import { NotificationsService } from '../notifications/notifications.service.js';
+import { NotificationType } from '../notifications/enums/notification-type.enum.js';
 
 @Injectable()
 export class CohortsService {
@@ -52,7 +55,7 @@ export class CohortsService {
 
     private readonly dataSource: DataSource,
 
-    private readonly emailService: EmailService,
+    private readonly notificationsService: NotificationsService,
 
     private readonly audit: AuditService,
   ) {}
@@ -448,48 +451,40 @@ export class CohortsService {
         manager,
       );
 
-      return { saved, mentee, cohortName: cohort.name };
+      return {
+        saved,
+        mentee,
+        cohortName: cohort.name,
+        cohortId: cohort.id,
+      };
     });
 
-    // Send only after the membership has been committed.
-    await this.sendAddedToCohortEmail(result.mentee, result.cohortName);
-
-    return result.saved;
-  }
-
-  // EMAIL THE MENTEE
-  private async sendAddedToCohortEmail(
-    mentee: User,
-    cohortName: string,
-  ): Promise<void> {
-    const escape = (value: string) =>
-      value.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-
-    const fullName = `${mentee.firstName} ${mentee.lastName}`;
-
+    // Create the in-app notification and email after membership commits.
     try {
-      await this.emailService.sendEmail({
-        to: mentee.email,
-        subject: 'You have been added to a cohort',
-        text: [
-          `Hello ${fullName},`,
-          '',
-          `You have been added to the cohort "${cohortName}".`,
-          'Log in to the RMNCAH System to view it.',
-        ].join('\n'),
-        html: `
-          <p>Hello ${escape(fullName)},</p>
-          <p>You have been added to the cohort <strong>${escape(cohortName)}</strong>.</p>
-          <p>Log in to the RMNCAH System to view it.</p>
-        `,
-      });
+      await this.notificationsService.createNotification(
+        {
+          recipientId: result.mentee.id,
+          type: NotificationType.MENTEE_ADDED_TO_COHORT,
+          title: 'You have been added to a cohort',
+          message: `Hello ${result.mentee.firstName} ${result.mentee.lastName}, you have been added to the cohort "${result.cohortName}". Log in to the RMNCAH System to view your cohort.`,
+          entityType: 'COHORT',
+          entityId: result.cohortId,
+          actionUrl: '/emonc/cohorts',
+        },
+        {
+          sendEmail: true,
+          dedupeKey: `cohort-mentee-added:${result.saved.id}`,
+        },
+      );
     } catch (error) {
-      // The mentee is already added, so the request must not fail.
+      // Membership is already committed; notification failure must not undo it.
       this.logger.error(
-        `Cohort email failed for user ${mentee.id}`,
+        `Notification creation failed for mentee ${result.mentee.id} in cohort ${result.cohortId}`,
         error instanceof Error ? error.stack : String(error),
       );
     }
+
+    return result.saved;
   }
 
   // GET MENTEES IN A SPECIFIC COHORT
@@ -671,5 +666,6 @@ export class CohortsService {
 
     return saved;
   }
-  //cohort completion
+
+  // COHORT COMPLETION
 }

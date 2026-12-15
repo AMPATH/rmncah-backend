@@ -1,3 +1,4 @@
+
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 
@@ -10,8 +11,8 @@ import { CohortMentee } from './entities/cohort-mentee.entity.js';
 
 import { Facility } from '../../facilities/entities/facility.entity.js';
 import { User } from '../../shared/users/entities/user.entity.js';
-import { EmailService } from '../../shared/email/email.service.js';
 import { AuthorizationModule } from '../../shared/rbac/authorization/authorization.module.js';
+import { NotificationsModule } from '../notifications/notifications.module.js';
 
 @Module({
   imports: [
@@ -23,9 +24,10 @@ import { AuthorizationModule } from '../../shared/rbac/authorization/authorizati
     ]),
     CohortModuleAssignmentsModule,
     AuthorizationModule,
+    NotificationsModule,
   ],
   controllers: [CohortsController],
-  providers: [CohortsService, EmailService],
+  providers: [CohortsService],
   exports: [CohortsService],
 })
 export class CohortsModule {}
