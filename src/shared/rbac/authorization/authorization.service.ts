@@ -38,8 +38,8 @@ export class AuthorizationService {
   ) {}
 
   /**
-   * Retrieves all permissions granted to a user within a module
-   * and a specific organizational assignment.
+   * Retrieves permissions granted to a user within a module
+   * and, where applicable, a specific organizational assignment.
    *
    * PLATFORM roles are system-wide.
    * MPDSR PCN_COORDINATOR has specific scope-independent permissions.
@@ -111,7 +111,6 @@ export class AuthorizationService {
     } else if (scopeIndependentEmoncReports) {
       query
         .innerJoin('assignment.user', 'assignedUser')
-        .andWhere('assignment.organizationAssignmentId IS NULL')
         .andWhere('role.code = :scopeIndependentRole', {
           scopeIndependentRole: SCOPE_INDEPENDENT_EMONC_ROLE,
         })
@@ -139,9 +138,9 @@ export class AuthorizationService {
 
     const rolePermissions = await query.distinct(true).getMany();
 
-    // Scope-independent MPDSR access is intentionally role-only.
-    // Individual grants must never expand the PCN_COORDINATOR exception.
-    if (scopeIndependentMpdsr) {
+    // Scope-independent MPDSR and EMONC exceptions are role-only.
+    // Direct permission assignments must never expand these exceptions.
+    if (scopeIndependentMpdsr || scopeIndependentEmoncReports) {
       return rolePermissions;
     }
 

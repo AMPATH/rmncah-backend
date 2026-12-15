@@ -11,10 +11,10 @@ import {
   Post,
   Query,
   Req,
+  StreamableFile,
   UploadedFile,
   UseGuards,
   UseInterceptors,
-  StreamableFile,
 } from '@nestjs/common';
 
 import { FileInterceptor } from '@nestjs/platform-express';
@@ -42,6 +42,14 @@ interface AuthenticatedRequest {
   user: AuthenticatedUser;
 }
 
+const allowedMimeTypes = [
+  'application/pdf',
+  'application/vnd.ms-powerpoint',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/wps-office.docx',
+];
+
 const learningMaterialUploadInterceptor = FileInterceptor('file', {
   storage: diskStorage({
     destination: './uploads/learning-materials',
@@ -61,16 +69,10 @@ const learningMaterialUploadInterceptor = FileInterceptor('file', {
   },
 
   fileFilter: (req, file, callback) => {
-    const allowedMimeTypes = [
-      'application/pdf',
-      'application/vnd.ms-powerpoint',
-      'application/vnd.openxmlformats-officedocument.presentationml.presentation',
-    ];
-
     if (!allowedMimeTypes.includes(file.mimetype)) {
       return callback(
         new BadRequestException(
-          'Only PDF, PPT and PPTX files are allowed',
+          'Only PDF, PPT, PPTX and DOCX files are allowed',
         ),
         false,
       );
@@ -87,7 +89,6 @@ export class LearningMaterialsController {
     private readonly learningMaterialsService: LearningMaterialsService,
   ) {}
 
-  // Create a learning material.
   @Post()
   @Roles(SystemModule.EMONC, EmoncRole.PROGRAM_LEAD)
   @UseInterceptors(learningMaterialUploadInterceptor)
@@ -103,7 +104,6 @@ export class LearningMaterialsController {
     );
   }
 
-  // Retrieve materials belonging to a training module.
   @Get('module/:trainingModuleId')
   @Roles(
     SystemModule.EMONC,
@@ -122,8 +122,6 @@ export class LearningMaterialsController {
     );
   }
 
-  // Download a learning material.
-  // Actual access is checked by the service.
   @Get(':id/download')
   @Roles(
     SystemModule.EMONC,
@@ -146,7 +144,6 @@ export class LearningMaterialsController {
     return this.learningMaterialsService.download(id, userId);
   }
 
-  // Retrieve one learning material.
   @Get(':id')
   @Roles(
     SystemModule.EMONC,
@@ -160,7 +157,6 @@ export class LearningMaterialsController {
     return this.learningMaterialsService.findOne(id);
   }
 
-  // Update a learning material.
   @Patch(':id')
   @Roles(SystemModule.EMONC, EmoncRole.PROGRAM_LEAD)
   @UseInterceptors(learningMaterialUploadInterceptor)
@@ -178,7 +174,6 @@ export class LearningMaterialsController {
     );
   }
 
-  // Delete a learning material.
   @Delete(':id')
   @Roles(SystemModule.EMONC, EmoncRole.PROGRAM_LEAD)
   remove(

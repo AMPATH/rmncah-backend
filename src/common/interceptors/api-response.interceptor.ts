@@ -3,6 +3,7 @@ import {
   ExecutionContext,
   Injectable,
   NestInterceptor,
+  StreamableFile,
 } from '@nestjs/common';
 
 import { Observable, map } from 'rxjs';
@@ -41,6 +42,10 @@ export class ApiResponseInterceptor implements NestInterceptor {
   ): Observable<unknown> {
     return next.handle().pipe(
       map((response: unknown) => {
+        if (response instanceof StreamableFile) {
+          return response;
+        }
+
         const timestamp = new Date().toISOString();
         const request = _context.switchToHttp().getRequest<{
           headers?: { 'x-request-id'?: string };

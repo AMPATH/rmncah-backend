@@ -13,6 +13,7 @@ import { ProgressModule } from './progress/progress.module.js';
 import { SiteAssessmentsModule } from './site-assessments/site-assessments.module.js';
 import { FeedbackModule } from './feedback/feedback.module.js';
 import { ReportsModule } from './reports/reports.module.js';
+import { NotificationsModule } from './notifications/notifications.module.js';
 
 @Module({
   imports: [
@@ -26,6 +27,7 @@ import { ReportsModule } from './reports/reports.module.js';
     SiteAssessmentsModule,
     FeedbackModule,
     ReportsModule,
+    NotificationsModule,
   ],
   controllers: [],
   providers: [RolesGuard],

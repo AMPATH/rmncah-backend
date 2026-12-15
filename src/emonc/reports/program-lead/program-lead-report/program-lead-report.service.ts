@@ -41,7 +41,7 @@ export class ProgramLeadReportService {
 
   /**
    * Ensure that the requesting user is an active
-   * EMONC Program Lead with a role-only assignment.
+   * EMONC Program Lead with programme-wide reporting access.
    */
   private async validateProgramLead(userId: string): Promise<void> {
     const now = new Date();
@@ -51,7 +51,6 @@ export class ProgramLeadReportService {
       .innerJoin('assignment.role', 'role')
       .innerJoin('assignment.user', 'user')
       .where('assignment.userId = :userId', { userId })
-      .andWhere('assignment.organizationAssignmentId IS NULL')
       .andWhere('assignment.revokedAt IS NULL')
       .andWhere(
         '(assignment.expiresAt IS NULL OR assignment.expiresAt > :now)',

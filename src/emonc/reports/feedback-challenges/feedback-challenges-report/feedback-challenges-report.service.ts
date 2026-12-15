@@ -165,9 +165,6 @@ export class FeedbackChallengesReportService {
       .innerJoin('assignment.role', 'role')
       .innerJoin('assignment.user', 'user')
       .where('assignment.userId = :userId', { userId })
-      .andWhere(
-        'assignment.organizationAssignmentId IS NULL',
-      )
       .andWhere('assignment.revokedAt IS NULL')
       .andWhere(
         '(assignment.expiresAt IS NULL OR assignment.expiresAt > :now)',
