@@ -44,7 +44,7 @@ export class MenteesController {
   }
 
   /**
-   * Get all mentees.
+   * Get all mentees with filtering and pagination.
    */
   @Get()
   findAll(
@@ -78,7 +78,28 @@ export class MenteesController {
   }
 
   /**
-   * Get the logged-in mentee's dashboard.
+   * Get the logged-in mentee's assigned learning modules.
+   */
+  @Get('me/learning')
+  getMyLearning(
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.menteesService.getMyLearning(user.id);
+  }
+
+  /**
+   * Get learning materials for one of the logged-in mentee's unlocked sections.
+   */
+  @Get('me/learning/sections/:sectionId/materials')
+  getMySectionMaterials(
+    @Param('sectionId', new ParseUUIDPipe({ version: '4' })) sectionId: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.menteesService.getMySectionMaterials(user.id, sectionId);
+  }
+
+  /**
+   * Get the logged-in mentee's personal dashboard.
    */
   @Get('me/dashboard')
   getMyDashboard(

@@ -1,3 +1,4 @@
+
 import {
   ExecutionContext,
   ForbiddenException,
@@ -19,6 +20,7 @@ describe('PermissionsGuard', () => {
   let reflector: Reflector;
 
   const mockHasAllPermissions = vi.fn();
+  const mockHasAnyPermission = vi.fn();
 
   const createMockContext = (
     user?: { id: string },
@@ -47,6 +49,7 @@ describe('PermissionsGuard', () => {
 
     const authorizationService = {
       hasAllPermissions: mockHasAllPermissions,
+      hasAnyPermission: mockHasAnyPermission,
     } as unknown as AuthorizationService;
 
     guard = new PermissionsGuard(reflector, authorizationService);
@@ -59,6 +62,7 @@ describe('PermissionsGuard', () => {
       await expect(guard.canActivate(createMockContext())).resolves.toBe(true);
 
       expect(mockHasAllPermissions).not.toHaveBeenCalled();
+      expect(mockHasAnyPermission).not.toHaveBeenCalled();
     });
 
     it('should throw UnauthorizedException when no user is authenticated', async () => {
@@ -122,7 +126,7 @@ describe('PermissionsGuard', () => {
       );
     });
 
-    it('should require an organization assignment for EMONC', async () => {
+    it('should require an organization assignment for ordinary EMONC permissions', async () => {
       vi.mocked(reflector.getAllAndOverride).mockReturnValue({
         module: SystemModule.EMONC,
         permissions: ['emonc.cohorts.create'],
@@ -154,6 +158,88 @@ describe('PermissionsGuard', () => {
         ['emonc.cohorts.create'],
         SystemModule.EMONC,
         'emonc-assignment-uuid',
+      );
+    });
+
+    it('should allow Program Lead report permissions without an organization assignment', async () => {
+      const permissions = [
+        'emonc.reports.read',
+        'emonc.reports.export',
+      ];
+
+      vi.mocked(reflector.getAllAndOverride).mockReturnValue({
+        module: SystemModule.EMONC,
+        permissions,
+      } satisfies RequiredPermissionsMetadata);
+
+      mockHasAllPermissions.mockResolvedValue(true);
+
+      await expect(
+        guard.canActivate(createMockContext({ id: 'program-lead-uuid' })),
+      ).resolves.toBe(true);
+
+      expect(mockHasAllPermissions).toHaveBeenCalledWith(
+        'program-lead-uuid',
+        permissions,
+        SystemModule.EMONC,
+        undefined,
+      );
+    });
+
+    it('should pass a supplied assignment when checking Program Lead report permissions', async () => {
+      const permissions = [
+        'emonc.reports.read',
+        'emonc.reports.export',
+      ];
+
+      vi.mocked(reflector.getAllAndOverride).mockReturnValue({
+        module: SystemModule.EMONC,
+        permissions,
+      } satisfies RequiredPermissionsMetadata);
+
+      mockHasAllPermissions.mockResolvedValue(true);
+
+      await expect(
+        guard.canActivate(
+          createMockContext(
+            { id: 'program-lead-uuid' },
+            'selected-assignment-uuid',
+          ),
+        ),
+      ).resolves.toBe(true);
+
+      expect(mockHasAllPermissions).toHaveBeenCalledWith(
+        'program-lead-uuid',
+        permissions,
+        SystemModule.EMONC,
+        'selected-assignment-uuid',
+      );
+    });
+
+    it('should check Mentee report permissions using the selected assignment', async () => {
+      const permissions = ['emonc.reports.read'];
+
+      vi.mocked(reflector.getAllAndOverride).mockReturnValue({
+        module: SystemModule.EMONC,
+        permissions,
+      } satisfies RequiredPermissionsMetadata);
+
+      mockHasAllPermissions.mockResolvedValue(true);
+
+      await expect(
+        guard.canActivate(
+          createMockContext(
+            { id: 'mentee-uuid' },
+            'mentee-assignment-uuid',
+          ),
+        ),
+      ).resolves.toBe(true);
+
+      expect(mockHasAllPermissions).toHaveBeenCalledWith(
+        'mentee-uuid',
+        permissions,
+        SystemModule.EMONC,
+        'mentee-assignment-uuid',
       );
     });
 
