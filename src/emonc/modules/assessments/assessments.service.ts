@@ -546,6 +546,25 @@ export class AssessmentsService {
       );
     }
 
+    if (assessment.type === AssessmentType.SECTION_QUIZ) {
+      if (!assessment.moduleSectionId) {
+        throw new BadRequestException(
+          'This section quiz is not associated with a module section.',
+        );
+      }
+
+      await this.progressService.assertSectionQuizAvailable(
+        menteeId,
+        progress.id,
+        assessment.moduleSectionId,
+      );
+    } else if (assessment.type === AssessmentType.FINAL_EXAM) {
+      await this.progressService.assertFinalExamAvailable(
+        menteeId,
+        progress.id,
+      );
+    }
+
     const activeAttempt = await this.attemptRepository.findOne({
       where: {
         assessmentId,

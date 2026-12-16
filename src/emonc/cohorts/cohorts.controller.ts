@@ -15,6 +15,8 @@ import { CreateCohortDto } from './dto/create-cohort.dto.js';
 import { UpdateCohortDto } from './dto/update-cohort.dto.js';
 import { UpdateCohortStatusDto } from './dto/update-cohort-status.dto.js';
 import { AddMenteeDto } from './dto/add-mentee.dto.js';
+import { CreateTransferRequestDto } from './dto/create-transfer-request.dto.js';
+import { ReviewTransferRequestDto } from './dto/review-transfer-request.dto.js';
 import { RequirePermissions } from '../../shared/rbac/authorization/decorators/permissions.decorator.js';
 import { CurrentUser } from '../../auth/decorators/current-user.decorator.js';
 import { SystemModule } from '../../shared/rbac/enum/system-module.enum.js';
@@ -55,6 +57,28 @@ export class CohortsController {
     @Param('menteeId', ParseUUIDPipe) menteeId: string,
   ) {
     return this.cohortsService.findMenteeMembershipHistory(menteeId);
+  }
+
+  // MENTEE REQUESTS A TRANSFER TO ANOTHER MENTOR AT THE SAME FACILITY.
+  @Post('transfers')
+  createTransferRequest(@Body() dto: CreateTransferRequestDto, @CurrentUser() user: AuthenticatedUser) {
+    return this.cohortsService.createTransferRequest(user.id, dto);
+  }
+
+  @Get('transfers/mine')
+  findMyTransferRequests(@CurrentUser() user: AuthenticatedUser) {
+    return this.cohortsService.findMyTransferRequests(user.id);
+  }
+
+  // County Mentor RH reviews requests for their assigned county.
+  @Get('transfers/county')
+  findCountyTransferRequests(@CurrentUser() user: AuthenticatedUser) {
+    return this.cohortsService.findCountyTransferRequests(user.id);
+  }
+
+  @Patch('transfers/:id/review')
+  reviewTransferRequest(@Param('id', ParseUUIDPipe) id: string, @Body() dto: ReviewTransferRequestDto, @CurrentUser() user: AuthenticatedUser) {
+    return this.cohortsService.reviewTransferRequest(id, user.id, dto);
   }
 
   // GET ONE COHORT

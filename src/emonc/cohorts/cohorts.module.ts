@@ -8,6 +8,7 @@ import { CohortModuleAssignmentsModule } from './cohort-module-assignments/cohor
 
 import { Cohort } from './entities/cohort.entity.js';
 import { CohortMentee } from './entities/cohort-mentee.entity.js';
+import { CohortTransferRequest } from './entities/cohort-transfer-request.entity.js';
 
 import { Facility } from '../../facilities/entities/facility.entity.js';
 import { User } from '../../shared/users/entities/user.entity.js';
@@ -19,6 +20,7 @@ import { NotificationsModule } from '../notifications/notifications.module.js';
     TypeOrmModule.forFeature([
       Cohort,
       CohortMentee,
+      CohortTransferRequest,
       Facility,
       User,
     ]),

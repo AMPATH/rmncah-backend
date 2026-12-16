@@ -22,6 +22,8 @@ import { AuditService } from '../../../shared/audit/audit.service.js';
 import { AuditAction } from '../../../shared/audit/enums/audit-action.enum.js';
 import { AuditModule } from '../../../shared/audit/enums/audit-module.enum.js';
 
+import { ProgressService } from '../../progress/progress.service.js';
+
 @Injectable()
 export class CohortModuleAssignmentsService {
   constructor(
@@ -38,6 +40,8 @@ export class CohortModuleAssignmentsService {
     private readonly userRepository: Repository<User>,
 
     private readonly audit: AuditService,
+
+    private readonly progressService: ProgressService,
   ) {}
 
   // Retrieve all published training modules with active sections and materials
@@ -64,7 +68,8 @@ export class CohortModuleAssignmentsService {
       .getMany();
   }
 
-  // Assign a published training module to a mentor's cohort
+  // Assign a published training module to a mentor's cohort.
+  // Automatically initialize progress for active mentees.
   async assignModule(
     cohortId: string,
     trainingModuleId: string,
@@ -79,6 +84,7 @@ export class CohortModuleAssignmentsService {
         `Cohort with ID ${cohortId} not found`,
       );
     }
+
 
     if (cohort.mentorId !== assignedBy) {
       throw new ForbiddenException(
@@ -135,6 +141,9 @@ export class CohortModuleAssignmentsService {
 
     const saved = await this.assignmentRepository.save(assignment);
 
+    // Initialize learning progress for all active mentees in the cohort.
+    await this.progressService.initializeAssignmentProgress(saved.id);
+
     await this.audit.recordSafe({
       module: AuditModule.EMONC,
       action: AuditAction.CREATED,
@@ -148,7 +157,7 @@ export class CohortModuleAssignmentsService {
     return saved;
   }
 
-  // Retrieve assigned modules only when the requesting mentor owns the cohort
+  // Retrieve assigned modules only when the requesting mentor owns the cohort.
   async findByCohort(
     cohortId: string,
     requestingMentorId: string,
@@ -191,7 +200,7 @@ export class CohortModuleAssignmentsService {
       .getMany();
   }
 
-  // Remove a module assignment from a cohort
+  // Remove a module assignment from a cohort.
   async removeAssignment(
     cohortId: string,
     assignmentId: string,
@@ -206,6 +215,7 @@ export class CohortModuleAssignmentsService {
         `Cohort with ID ${cohortId} not found`,
       );
     }
+
 
     if (cohort.mentorId !== assignedBy) {
       throw new ForbiddenException(
@@ -238,7 +248,10 @@ export class CohortModuleAssignmentsService {
       entityType: 'COHORT_MODULE_ASSIGNMENT',
       entityId: removedId,
       description: 'Training module removed from cohort',
-      beforeValues: { cohortId, trainingModuleId: removedModuleId },
+      beforeValues: {
+        cohortId,
+        trainingModuleId: removedModuleId,
+      },
     });
 
     return {

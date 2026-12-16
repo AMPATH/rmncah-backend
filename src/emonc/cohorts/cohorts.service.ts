@@ -8,10 +8,12 @@ import {
 } from '@nestjs/common';
 
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, Repository } from 'typeorm';
+import { DataSource, In, Repository } from 'typeorm';
 
 import { Cohort } from './entities/cohort.entity.js';
 import { CohortMentee } from './entities/cohort-mentee.entity.js';
+import { CohortTransferRequest } from './entities/cohort-transfer-request.entity.js';
+import { CohortModuleAssignment } from './cohort-module-assignments/entities/cohort-module-assignment.entity.js';
 
 import { Facility } from '../../facilities/entities/facility.entity.js';
 import { User } from '../../shared/users/entities/user.entity.js';
@@ -19,11 +21,16 @@ import { User } from '../../shared/users/entities/user.entity.js';
 import { CreateCohortDto } from './dto/create-cohort.dto.js';
 import { UpdateCohortDto } from './dto/update-cohort.dto.js';
 import { AddMenteeDto } from './dto/add-mentee.dto.js';
+import { CreateTransferRequestDto } from './dto/create-transfer-request.dto.js';
+import { ReviewTransferRequestDto } from './dto/review-transfer-request.dto.js';
 
 import {
   CohortStatus,
   CohortMembershipStatus,
+  CohortTransferRequestStatus,
 } from './enum/cohorts.enum.js';
+
+import { Progress } from '../progress/entities/progress.entity.js';
 
 import { AccountStatus } from '../../shared/users/enum/users.enum.js';
 import { SystemModule } from '../../shared/rbac/enum/system-module.enum.js';
@@ -52,6 +59,9 @@ export class CohortsService {
 
     @InjectRepository(User)
     private readonly userRepository: Repository<User>,
+
+    @InjectRepository(CohortTransferRequest)
+    private readonly transferRequestRepository: Repository<CohortTransferRequest>,
 
     private readonly dataSource: DataSource,
 
@@ -172,9 +182,7 @@ export class CohortsService {
     });
 
     if (!cohort) {
-      throw new NotFoundException(
-        `Cohort with ID ${id} not found`,
-      );
+      throw new NotFoundException(`Cohort with ID ${id} not found`);
     }
 
     return cohort;
@@ -299,9 +307,7 @@ export class CohortsService {
     }
 
     if (cohort.status === newStatus) {
-      throw new BadRequestException(
-        `The cohort is already ${newStatus}`,
-      );
+      throw new BadRequestException(`The cohort is already ${newStatus}`);
     }
 
     if (
@@ -325,7 +331,6 @@ export class CohortsService {
     }
 
     const previousStatus = cohort.status;
-
     cohort.status = newStatus;
 
     const saved = await this.cohortRepository.save(cohort);
@@ -351,7 +356,6 @@ export class CohortsService {
     mentorId: string,
   ): Promise<CohortMentee> {
     const result = await this.dataSource.transaction(async (manager) => {
-      // Lock the mentee row.
       const mentee = await manager.findOne(User, {
         where: { id: dto.menteeId },
         lock: { mode: 'pessimistic_write' },
@@ -361,7 +365,6 @@ export class CohortsService {
         throw new NotFoundException('Mentee not found');
       }
 
-      // Find and lock the destination cohort.
       const cohort = await manager.findOne(Cohort, {
         where: { id: cohortId },
         lock: { mode: 'pessimistic_write' },
@@ -372,7 +375,9 @@ export class CohortsService {
       }
 
       if (cohort.mentorId !== mentorId) {
-        throw new ForbiddenException('You are not the mentor of this cohort');
+        throw new ForbiddenException(
+          'You are not the mentor of this cohort',
+        );
       }
 
       if (
@@ -397,25 +402,36 @@ export class CohortsService {
         .innerJoin('ra.role', 'role')
         .innerJoin('ra.organizationAssignment', 'org')
         .where('ra.userId = :menteeId', { menteeId: mentee.id })
-        .andWhere('org.userId = :menteeId')
+        .andWhere('org.userId = :menteeId', { menteeId: mentee.id })
         .andWhere('role.code = :code', { code: 'MENTEE' })
-        .andWhere('role.module = :module', { module: SystemModule.EMONC })
+        .andWhere('role.module = :module', {
+          module: SystemModule.EMONC,
+        })
         .andWhere('role.isActive = :active', { active: true })
         .andWhere('ra.revokedAt IS NULL')
-        .andWhere('(ra.expiresAt IS NULL OR ra.expiresAt > :now)', { now })
-        .andWhere('org.startDate <= :now')
+        .andWhere('(ra.expiresAt IS NULL OR ra.expiresAt > :now)', {
+          now,
+        })
+        .andWhere('org.startDate <= :now', { now })
         .andWhere('org.endDate IS NULL')
         .getCount();
 
       if (menteeRoles === 0) {
-        throw new BadRequestException('The user is not an active EmONC mentee');
+        throw new BadRequestException(
+          'The user is not an active EmONC mentee',
+        );
       }
 
-      // Prevent assignment when an active or paused membership exists.
       const existingMembership = await manager.findOne(CohortMentee, {
         where: [
-          { menteeId: mentee.id, status: CohortMembershipStatus.ACTIVE },
-          { menteeId: mentee.id, status: CohortMembershipStatus.PAUSED },
+          {
+            menteeId: mentee.id,
+            status: CohortMembershipStatus.ACTIVE,
+          },
+          {
+            menteeId: mentee.id,
+            status: CohortMembershipStatus.PAUSED,
+          },
         ],
       });
 
@@ -433,7 +449,6 @@ export class CohortsService {
 
       const saved = await manager.save(CohortMentee, membership);
 
-      // Commits or rolls back together with the membership.
       await this.audit.record(
         {
           module: AuditModule.EMONC,
@@ -459,7 +474,7 @@ export class CohortsService {
       };
     });
 
-    // Create the in-app notification and email after membership commits.
+    // Notify after the membership transaction commits.
     try {
       await this.notificationsService.createNotification(
         {
@@ -477,7 +492,6 @@ export class CohortsService {
         },
       );
     } catch (error) {
-      // Membership is already committed; notification failure must not undo it.
       this.logger.error(
         `Notification creation failed for mentee ${result.mentee.id} in cohort ${result.cohortId}`,
         error instanceof Error ? error.stack : String(error),
@@ -526,9 +540,7 @@ export class CohortsService {
     }
 
     return this.cohortMenteeRepository.find({
-      where: {
-        menteeId,
-      },
+      where: { menteeId },
       relations: {
         cohort: {
           facility: true,
@@ -667,5 +679,400 @@ export class CohortsService {
     return saved;
   }
 
-  // COHORT COMPLETION
+  // MENTEE REQUESTS A TRANSFER TO ANOTHER MENTOR
+  async createTransferRequest(
+    menteeId: string,
+    dto: CreateTransferRequestDto,
+  ): Promise<CohortTransferRequest> {
+    const activeMemberships = await this.cohortMenteeRepository.find({
+      where: {
+        menteeId,
+        status: CohortMembershipStatus.ACTIVE,
+      },
+      relations: {
+        cohort: {
+          facility: {
+            subCounty: true,
+          },
+        },
+      },
+    });
+
+    if (activeMemberships.length !== 1) {
+      throw new BadRequestException(
+        'You must have exactly one active cohort membership to request a transfer',
+      );
+    }
+
+    const pending = await this.transferRequestRepository.findOne({
+      where: {
+        menteeId,
+        status: CohortTransferRequestStatus.PENDING,
+      },
+    });
+
+    if (pending) {
+      throw new BadRequestException(
+        'You already have a pending transfer request',
+      );
+    }
+
+    const membership = activeMemberships[0];
+
+    if (!membership) {
+      throw new BadRequestException('Active cohort membership not found');
+    }
+
+    const request = this.transferRequestRepository.create({
+      menteeId,
+      currentCohortId: membership.cohortId,
+      requestedCohortId: null,
+      approvedCohortId: null,
+      reason: dto.reason,
+      description: dto.description,
+      status: CohortTransferRequestStatus.PENDING,
+    });
+
+    return this.transferRequestRepository.save(request);
+  }
+
+  // GET THE LOGGED-IN MENTEE'S TRANSFER REQUESTS
+  async findMyTransferRequests(
+    menteeId: string,
+  ): Promise<CohortTransferRequest[]> {
+    return this.transferRequestRepository.find({
+      where: { menteeId },
+      relations: {
+        currentCohort: {
+          mentor: true,
+          facility: true,
+        },
+        approvedCohort: {
+          mentor: true,
+          facility: true,
+        },
+      },
+      order: {
+        createdAt: 'DESC',
+      },
+    });
+  }
+
+  // GET PENDING TRANSFER REQUESTS FROM THE REVIEWER'S COUNTY
+  async findCountyTransferRequests(
+    reviewerId: string,
+  ): Promise<CohortTransferRequest[]> {
+    const countyId = await this.assertActiveCountyReviewer(reviewerId);
+
+    return this.transferRequestRepository
+      .createQueryBuilder('request')
+      .innerJoinAndSelect('request.mentee', 'mentee')
+      .innerJoinAndSelect('request.currentCohort', 'currentCohort')
+      .innerJoinAndSelect('currentCohort.mentor', 'mentor')
+      .innerJoinAndSelect('currentCohort.facility', 'facility')
+      .innerJoin('facility.subCounty', 'subCounty')
+      .where('request.status = :status', {
+        status: CohortTransferRequestStatus.PENDING,
+      })
+      .andWhere('subCounty.countyId = :countyId', { countyId })
+      .orderBy('request.createdAt', 'ASC')
+      .getMany();
+  }
+
+  // VERIFY AN ACTIVE COUNTY MENTOR RH ASSIGNMENT
+  private async assertActiveCountyReviewer(
+    reviewerId: string,
+  ): Promise<string> {
+    const now = new Date();
+
+    const assignment = await this.dataSource
+      .getRepository(UserRoleAssignment)
+      .createQueryBuilder('ra')
+      .innerJoin('ra.role', 'role')
+      .innerJoin('ra.organizationAssignment', 'org')
+      .where('ra.userId = :reviewerId', { reviewerId })
+      .andWhere('role.code = :code', {
+        code: 'COUNTY_MENTOR_RH',
+      })
+      .andWhere('role.module = :module', {
+        module: SystemModule.EMONC,
+      })
+      .andWhere('role.isActive = :active', { active: true })
+      .andWhere('ra.revokedAt IS NULL')
+      .andWhere('(ra.expiresAt IS NULL OR ra.expiresAt > :now)', {
+        now,
+      })
+      .andWhere('org.level = :level', { level: 'COUNTY' })
+      .andWhere('org.endDate IS NULL')
+      .andWhere('org.startDate <= :now', { now })
+      .select('org.countyId', 'countyId')
+      .getRawOne<{ countyId: string }>();
+
+    if (!assignment?.countyId) {
+      throw new ForbiddenException(
+        'An active County Mentor RH county assignment is required',
+      );
+    }
+
+    return assignment.countyId;
+  }
+
+  // APPROVE OR REJECT A MENTEE TRANSFER REQUEST
+  async reviewTransferRequest(
+    requestId: string,
+    reviewerId: string,
+    dto: ReviewTransferRequestDto,
+  ): Promise<CohortTransferRequest> {
+    const countyId = await this.assertActiveCountyReviewer(reviewerId);
+
+    return this.dataSource.transaction(async (manager) => {
+      const request = await manager.findOne(CohortTransferRequest, {
+        where: { id: requestId },
+        lock: { mode: 'pessimistic_write' },
+      });
+
+      if (!request) {
+        throw new NotFoundException('Transfer request not found');
+      }
+
+      if (request.status !== CohortTransferRequestStatus.PENDING) {
+        throw new BadRequestException(
+          'This transfer request has already been reviewed',
+        );
+      }
+
+      const current = await manager.findOne(Cohort, {
+        where: { id: request.currentCohortId },
+        relations: {
+          facility: {
+            subCounty: true,
+          },
+          mentor: true,
+        },
+      });
+
+      if (!current) {
+        throw new NotFoundException('Current cohort not found');
+      }
+
+      if (current.facility?.subCounty?.countyId !== countyId) {
+        throw new ForbiddenException(
+          'You can only review requests from your assigned county',
+        );
+      }
+
+      // REJECT TRANSFER
+      if (dto.status === CohortTransferRequestStatus.REJECTED) {
+        request.status = CohortTransferRequestStatus.REJECTED;
+        request.reviewedById = reviewerId;
+        request.reviewedAt = new Date();
+        request.reviewComments = dto.reviewComments ?? null;
+
+        return manager.save(CohortTransferRequest, request);
+      }
+
+      // APPROVE TRANSFER
+      if (!dto.approvedCohortId) {
+        throw new BadRequestException(
+          'Select a destination cohort when approving a transfer',
+        );
+      }
+
+      const destination = await manager.findOne(Cohort, {
+        where: { id: dto.approvedCohortId },
+        relations: {
+          facility: {
+            subCounty: true,
+          },
+          mentor: true,
+        },
+        lock: { mode: 'pessimistic_write' },
+      });
+
+      if (!destination) {
+        throw new NotFoundException('Destination cohort not found');
+      }
+
+      if (destination.facilityId !== current.facilityId) {
+        throw new BadRequestException(
+          'Transfers are only allowed to another mentor cohort at the same facility',
+        );
+      }
+
+      if (destination.mentorId === current.mentorId) {
+        throw new BadRequestException(
+          'Choose a cohort managed by another mentor',
+        );
+      }
+
+      if (
+        destination.status !== CohortStatus.DRAFT &&
+        destination.status !== CohortStatus.ACTIVE
+      ) {
+        throw new BadRequestException(
+          'Destination cohort must be draft or active',
+        );
+      }
+
+      const oldMembership = await manager.findOne(CohortMentee, {
+        where: {
+          cohortId: current.id,
+          menteeId: request.menteeId,
+          status: CohortMembershipStatus.ACTIVE,
+        },
+        lock: { mode: 'pessimistic_write' },
+      });
+
+      if (!oldMembership) {
+        throw new BadRequestException(
+          'The mentee no longer has an active membership in the current cohort',
+        );
+      }
+
+      // Preserve the mentee's existing progress by moving its assignment
+      // links to matching module assignments in the destination cohort.
+      const oldAssignments = await manager
+        .getRepository(CohortModuleAssignment)
+        .find({
+          where: { cohortId: current.id },
+        });
+
+      const newAssignments = await manager
+        .getRepository(CohortModuleAssignment)
+        .find({
+          where: { cohortId: destination.id },
+        });
+
+      const destinationByModule = new Map(
+        newAssignments.map((assignment) => [
+          assignment.trainingModuleId,
+          assignment,
+        ]),
+      );
+
+      const oldAssignmentIds = oldAssignments.map(
+        (assignment) => assignment.id,
+      );
+
+      const menteeProgress =
+        oldAssignmentIds.length > 0
+          ? await manager.getRepository(Progress).find({
+              where: {
+                menteeId: request.menteeId,
+                assignmentId: In(oldAssignmentIds),
+              },
+            })
+          : [];
+
+      const oldAssignmentById = new Map(
+        oldAssignments.map((assignment) => [
+          assignment.id,
+          assignment,
+        ]),
+      );
+
+      const missingModules = menteeProgress.filter((progress) => {
+        const oldAssignment = oldAssignmentById.get(
+          progress.assignmentId,
+        );
+
+        return (
+          !oldAssignment ||
+          !destinationByModule.has(oldAssignment.trainingModuleId)
+        );
+      });
+
+      if (missingModules.length > 0) {
+        throw new BadRequestException(
+          'The destination cohort must have assignments for all modules the mentee has already started. Assign the same modules before approving the transfer.',
+        );
+      }
+
+      for (const progress of menteeProgress) {
+        const oldAssignment = oldAssignmentById.get(
+          progress.assignmentId,
+        );
+
+        if (!oldAssignment) {
+          throw new BadRequestException(
+            'Could not identify an existing module assignment for the mentee progress record',
+          );
+        }
+
+        const destinationAssignment = destinationByModule.get(
+          oldAssignment.trainingModuleId,
+        );
+
+        if (!destinationAssignment) {
+          throw new BadRequestException(
+            'A matching destination module assignment was not found',
+          );
+        }
+
+        const conflictingProgress = await manager
+          .getRepository(Progress)
+          .findOne({
+            where: {
+              menteeId: request.menteeId,
+              assignmentId: destinationAssignment.id,
+            },
+          });
+
+        if (
+          conflictingProgress &&
+          conflictingProgress.id !== progress.id
+        ) {
+          throw new BadRequestException(
+            'The destination cohort already has a separate progress record for one of the mentee modules. Manual reconciliation is required before transfer.',
+          );
+        }
+
+        progress.assignmentId = destinationAssignment.id;
+        await manager.save(Progress, progress);
+      }
+
+      const duplicateMembership = await manager.findOne(CohortMentee, {
+        where: {
+          cohortId: destination.id,
+          menteeId: request.menteeId,
+        },
+      });
+
+      if (
+        duplicateMembership &&
+        (
+          duplicateMembership.status === CohortMembershipStatus.ACTIVE ||
+          duplicateMembership.status === CohortMembershipStatus.PAUSED
+        )
+      ) {
+        throw new BadRequestException(
+          'The mentee already belongs to the destination cohort',
+        );
+      }
+
+      // Close the old membership.
+      oldMembership.status = CohortMembershipStatus.TRANSFERRED;
+      oldMembership.removedAt = new Date();
+
+      await manager.save(CohortMentee, oldMembership);
+
+      // Create the new membership.
+      const newMembership = manager.create(CohortMentee, {
+        cohortId: destination.id,
+        menteeId: request.menteeId,
+        status: CohortMembershipStatus.ACTIVE,
+      });
+
+      await manager.save(CohortMentee, newMembership);
+
+      // Complete the transfer request.
+      request.status = CohortTransferRequestStatus.APPROVED;
+      request.approvedCohortId = destination.id;
+      request.reviewedById = reviewerId;
+      request.reviewedAt = new Date();
+      request.reviewComments = dto.reviewComments ?? null;
+
+      return manager.save(CohortTransferRequest, request);
+    });
+  }
 }
