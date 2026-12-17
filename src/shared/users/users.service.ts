@@ -1,3 +1,4 @@
+import { normalizeEmail } from './utils/normalize-email.js';
 
 import {
   Injectable,
@@ -8,15 +9,13 @@ import {
 } from '@nestjs/common';
 
 import { InjectRepository } from '@nestjs/typeorm';
-import {
-  DataSource,
-  EntityManager,
-  Repository,
-} from 'typeorm';
+import { DataSource, EntityManager, Repository } from 'typeorm';
 
 import { UpdateUserDto } from './dto/update-user.dto.js';
 import { CreateUserDto } from './dto/create-user.dto.js';
 import { User } from './entities/user.entity.js';
+import { UserLocation } from './user-locations/entities/user-location.entity.js';
+import { Invitation } from '../invitations/entities/invitation.entity.js';
 import { AccountStatus } from './enum/users.enum.js';
 
 import { UserRoleAssignment } from '../rbac/user-role-assignments/entities/user-role-assignment.entity.js';
@@ -24,6 +23,7 @@ import { SystemModule } from '../rbac/enum/system-module.enum.js';
 import { RoleScopeType } from '../rbac/enum/role-scope-type.enum.js';
 import { Role } from '../rbac/roles/entities/role.entity.js';
 
+import { UserOrganizationAssignment } from '../user-organization-assignments/entities/user-organization-assignment.entity.js';
 import { OrganizationLevel } from '../user-organization-assignments/enum/organization-level.enum.js';
 import { CreateUserOrganizationAssignmentDto } from '../user-organization-assignments/dto/create-user-organization-assignment.dto.js';
 import { UserOrganizationAssignmentsService } from '../user-organization-assignments/user-organization-assignments.service.js';
@@ -68,15 +68,17 @@ export class UsersService {
       ? manager.getRepository(User)
       : this.userRepository;
 
-    const email = createUserDto.email.toLowerCase();
+    const email = normalizeEmail(createUserDto.email);
 
     // Check whether email already exists.
     const existingUser = await repository.findOne({
-      where: { email },
+      where: [{ email }, { normalizedEmail: normalizeEmail(email) }],
     });
 
     if (existingUser) {
-      throw new ConflictException('Email is already registered');
+      throw new ConflictException(
+        'An account already exists for this email address',
+      );
     }
 
     // Check whether phone number already exists.
@@ -88,9 +90,7 @@ export class UsersService {
       });
 
       if (existingPhoneNumber) {
-        throw new ConflictException(
-          'Phone number is already registered',
-        );
+        throw new ConflictException('Phone number is already registered');
       }
     }
 
@@ -126,10 +126,7 @@ export class UsersService {
 
     // Invitations are issued only outside an existing transaction.
     if (!manager && sendInvitation) {
-      await this.invitationsService.issueInvitation(
-        user.id,
-        createdBy ?? null,
-      );
+      await this.invitationsService.issueInvitation(user.id, createdBy ?? null);
     }
 
     return user;
@@ -147,12 +144,7 @@ export class UsersService {
       );
     }
 
-    const {
-      facilityId,
-      roleCode,
-      roleExpiresAt,
-      ...userDto
-    } = dto;
+    const { facilityId, roleCode, roleExpiresAt, ...userDto } = dto;
 
     // Only Mentor and Mentee accounts can be created through this workflow.
     if (roleCode !== 'MENTOR' && roleCode !== 'MENTEE') {
@@ -163,155 +155,138 @@ export class UsersService {
 
     // Create the user, facility assignment and role assignment
     // within one database transaction.
-    const user = await this.dataSource.transaction(
-      async (manager) => {
-        const now = new Date();
+    const user = await this.dataSource.transaction(async (manager) => {
+      const now = new Date();
 
-        // Verify the caller's active EMONC County Mentor RH role
-        // and corresponding county organizational assignment.
-        const actorRoleAssignment = await manager
-          .getRepository(UserRoleAssignment)
-          .createQueryBuilder('assignment')
-          .innerJoin('assignment.role', 'role')
-          .innerJoin('assignment.user', 'actorUser')
-          .innerJoinAndSelect(
-            'assignment.organizationAssignment',
-            'organizationAssignment',
-          )
-          .where('assignment.userId = :createdBy', {
-            createdBy,
-          })
-          .andWhere('actorUser.status = :accountStatus', {
-            accountStatus: AccountStatus.ACTIVE,
-          })
-          .andWhere(
-            'assignment.organizationAssignmentId = :organizationAssignmentId',
-            {
-              organizationAssignmentId:
-                actorOrganizationAssignmentId,
-            },
-          )
-          .andWhere('role.code = :roleCode', {
-            roleCode: 'COUNTY_MENTOR_RH',
-          })
-          .andWhere('role.module = :module', {
-            module: SystemModule.EMONC,
-          })
-          .andWhere('role.isActive = :roleIsActive', {
-            roleIsActive: true,
-          })
-          .andWhere('role.scopeType = :scopeType', {
-            scopeType: RoleScopeType.ORGANIZATION,
-          })
-          .andWhere('role.organizationLevel = :level', {
-            level: OrganizationLevel.COUNTY,
-          })
-          .andWhere('assignment.revokedAt IS NULL')
-          .andWhere(
-            '(assignment.expiresAt IS NULL OR assignment.expiresAt > :now)',
-            { now },
-          )
-          .andWhere(
-            'organizationAssignment.userId = :createdBy',
-            { createdBy },
-          )
-          .andWhere('organizationAssignment.level = :level', {
-            level: OrganizationLevel.COUNTY,
-          })
-          .andWhere('organizationAssignment.endDate IS NULL')
-          .andWhere(
-            'organizationAssignment.startDate <= :now',
-            { now },
-          )
-          .getOne();
-
-        const countyAssignment =
-          actorRoleAssignment?.organizationAssignment;
-
-        if (!countyAssignment) {
-          throw new ForbiddenException(
-            'Only an active EMONC County Mentor RH with a valid county assignment can create Mentor or Mentee accounts.',
-          );
-        }
-
-        // Step 1: Create the pending user account.
-        // Do not send an invitation inside the transaction.
-        const newUser = await this.create(
-          userDto,
+      // Verify the caller's active EMONC County Mentor RH role
+      // and corresponding county organizational assignment.
+      const actorRoleAssignment = await manager
+        .getRepository(UserRoleAssignment)
+        .createQueryBuilder('assignment')
+        .innerJoin('assignment.role', 'role')
+        .innerJoin('assignment.user', 'actorUser')
+        .innerJoinAndSelect(
+          'assignment.organizationAssignment',
+          'organizationAssignment',
+        )
+        .where('assignment.userId = :createdBy', {
           createdBy,
-          manager,
-          false,
-        );
-
-        // Step 2: Create the user's facility organizational assignment.
-        const organizationDto: CreateUserOrganizationAssignmentDto = {
-          userId: newUser.id,
-          level: OrganizationLevel.FACILITY,
-          facilityId,
-          // Start one minute ago, so the role check never sees a "future" start date.
-          startDate: new Date(Date.now() - 60_000).toISOString(),
-        };
-
-        const facilityAssignment =
-          await this.userOrganizationAssignmentsService.createForCountyMentorRh(
-            organizationDto,
-            createdBy,
-            actorOrganizationAssignmentId,
-            manager,
-          );
-
-        // Step 3: Retrieve the required active EMONC facility role.
-        const role = await manager.getRepository(Role).findOne({
-          where: {
-            code: roleCode,
-            module: SystemModule.EMONC,
-            isActive: true,
-            scopeType: RoleScopeType.ORGANIZATION,
-            organizationLevel: OrganizationLevel.FACILITY,
+        })
+        .andWhere('actorUser.status = :accountStatus', {
+          accountStatus: AccountStatus.ACTIVE,
+        })
+        .andWhere(
+          'assignment.organizationAssignmentId = :organizationAssignmentId',
+          {
+            organizationAssignmentId: actorOrganizationAssignmentId,
           },
-        });
+        )
+        .andWhere('role.code = :roleCode', {
+          roleCode: 'COUNTY_MENTOR_RH',
+        })
+        .andWhere('role.module = :module', {
+          module: SystemModule.EMONC,
+        })
+        .andWhere('role.isActive = :roleIsActive', {
+          roleIsActive: true,
+        })
+        .andWhere('role.scopeType = :scopeType', {
+          scopeType: RoleScopeType.ORGANIZATION,
+        })
+        .andWhere('role.organizationLevel = :level', {
+          level: OrganizationLevel.COUNTY,
+        })
+        .andWhere('assignment.revokedAt IS NULL')
+        .andWhere(
+          '(assignment.expiresAt IS NULL OR assignment.expiresAt > :now)',
+          { now },
+        )
+        .andWhere('organizationAssignment.userId = :createdBy', { createdBy })
+        .andWhere('organizationAssignment.level = :level', {
+          level: OrganizationLevel.COUNTY,
+        })
+        .andWhere('organizationAssignment.endDate IS NULL')
+        .andWhere('organizationAssignment.startDate <= :now', { now })
+        .getOne();
 
-        if (!role) {
-          throw new NotFoundException(
-            `Active EMONC ${roleCode} facility role was not found.`,
-          );
-        }
+      const countyAssignment = actorRoleAssignment?.organizationAssignment;
 
-        // Step 4: Prepare the role assignment.
-        const roleDto: CreateUserRoleAssignmentDto = {
-          userId: newUser.id,
-          roleId: role.id,
-          organizationAssignmentId: facilityAssignment.id,
-          ...(roleExpiresAt
-            ? { expiresAt: roleExpiresAt }
-            : {}),
-        };
+      if (!countyAssignment) {
+        throw new ForbiddenException(
+          'Only an active EMONC County Mentor RH with a valid county assignment can create Mentor or Mentee accounts.',
+        );
+      }
 
-        // Step 5: Assign the Mentor or Mentee role.
-        await this.userRoleAssignmentsService.assignRoleForCountyMentorRh(
-          roleDto,
+      // Step 1: Create the pending user account.
+      // Do not send an invitation inside the transaction.
+      const newUser = await this.create(userDto, createdBy, manager, false);
+
+      // Step 2: Create the user's facility organizational assignment.
+      const organizationDto: CreateUserOrganizationAssignmentDto = {
+        userId: newUser.id,
+        level: OrganizationLevel.FACILITY,
+        facilityId,
+        // Start one minute ago, so the role check never sees a "future" start date.
+        startDate: new Date(Date.now() - 60_000).toISOString(),
+      };
+
+      const facilityAssignment =
+        await this.userOrganizationAssignmentsService.createForCountyMentorRh(
+          organizationDto,
           createdBy,
           actorOrganizationAssignmentId,
           manager,
         );
 
-        return newUser;
-      },
-    );
+      // Step 3: Retrieve the required active EMONC facility role.
+      const role = await manager.getRepository(Role).findOne({
+        where: {
+          code: roleCode,
+          module: SystemModule.EMONC,
+          isActive: true,
+          scopeType: RoleScopeType.ORGANIZATION,
+          organizationLevel: OrganizationLevel.FACILITY,
+        },
+      });
+
+      if (!role) {
+        throw new NotFoundException(
+          `Active EMONC ${roleCode} facility role was not found.`,
+        );
+      }
+
+      // Step 4: Prepare the role assignment.
+      const roleDto: CreateUserRoleAssignmentDto = {
+        userId: newUser.id,
+        roleId: role.id,
+        organizationAssignmentId: facilityAssignment.id,
+        ...(roleExpiresAt ? { expiresAt: roleExpiresAt } : {}),
+      };
+
+      // Step 5: Assign the Mentor or Mentee role.
+      await this.userRoleAssignmentsService.assignRoleForCountyMentorRh(
+        roleDto,
+        createdBy,
+        actorOrganizationAssignmentId,
+        manager,
+      );
+
+      return newUser;
+    });
 
     // The transaction has committed successfully.
     // Issue the invitation using the shared Invitations service.
-    await this.invitationsService.issueInvitation(
-      user.id,
-      createdBy,
-    );
+    await this.invitationsService.issueInvitation(user.id, createdBy);
 
     return user;
   }
 
   // Retrieve all users.
+
   async findAll(): Promise<User[]> {
-    return this.userRepository.find();
+    return this.userRepository.find({
+      withDeleted: true,
+    });
   }
 
   // Retrieve one user by ID.
@@ -321,9 +296,7 @@ export class UsersService {
     });
 
     if (!user) {
-      throw new NotFoundException(
-        `User with ID ${id} not found`,
-      );
+      throw new NotFoundException(`User with ID ${id} not found`);
     }
 
     return user;
@@ -333,28 +306,24 @@ export class UsersService {
   async findByEmail(email: string): Promise<User | null> {
     return this.userRepository.findOne({
       where: {
-        email: email.toLowerCase(),
+        normalizedEmail: normalizeEmail(email),
       },
     });
   }
 
   // Find user by email, including password hash.
-  async findByEmailWithPassword(
-    email: string,
-  ): Promise<User | null> {
+  async findByEmailWithPassword(email: string): Promise<User | null> {
     return this.userRepository
       .createQueryBuilder('user')
       .addSelect('user.passwordHash')
-      .where('user.email = :email', {
-        email: email.toLowerCase(),
+      .where('user.normalizedEmail = :email', {
+        email: normalizeEmail(email),
       })
       .getOne();
   }
 
   // Find a user by ID and explicitly include password hash.
-  async findByIdWithPassword(
-    id: string,
-  ): Promise<User | null> {
+  async findByIdWithPassword(id: string): Promise<User | null> {
     return this.userRepository
       .createQueryBuilder('user')
       .addSelect('user.passwordHash')
@@ -400,13 +369,15 @@ export class UsersService {
     const user = await this.findOne(id);
 
     if (updateData.email) {
-      const email = updateData.email.toLowerCase();
+      const email = normalizeEmail(updateData.email);
 
-      const existingUser = await this.findByEmail(email);
+      const existingUser = await this.userRepository.findOne({
+        where: [{ email }, { normalizedEmail: normalizeEmail(email) }],
+      });
 
       if (existingUser && existingUser.id !== id) {
         throw new ConflictException(
-          'Email is already registered',
+          'An account already exists for this email address',
         );
       }
 
@@ -440,8 +411,7 @@ export class UsersService {
     // Keep profile values out of the audit trail. Account status transitions
     // are safe and useful to retain as explicit before/after values.
     const statusChanged =
-      actualChangedFields.includes('status') &&
-      previousStatus !== saved.status;
+      actualChangedFields.includes('status') && previousStatus !== saved.status;
 
     if (actualChangedFields.length > 0) {
       await this.audit.recordSafe({
@@ -466,6 +436,159 @@ export class UsersService {
     return saved;
   }
 
+  // Permanently delete an eligible user account.
+  async permanentlyDelete(id: string, actorUserId: string): Promise<void> {
+    if (id === actorUserId) {
+      throw new ForbiddenException(
+        'You cannot permanently delete your own account.',
+      );
+    }
+
+    try {
+      await this.dataSource.transaction(async (manager) => {
+        const invitationRepository = manager.getRepository(Invitation);
+        const userRepository = manager.getRepository(User);
+
+        // Lock invitations first, matching the invitation acceptance lock order.
+        const invitations = await invitationRepository
+          .createQueryBuilder('invitation')
+          .where('invitation.userId = :userId', { userId: id })
+          .orderBy('invitation.createdAt', 'DESC')
+          .addOrderBy('invitation.id', 'DESC')
+          .setLock('pessimistic_write')
+          .getMany();
+
+        // Lock the account after its invitations.
+        const user = await userRepository.findOne({
+          where: { id },
+          withDeleted: true,
+          lock: { mode: 'pessimistic_write' },
+        });
+
+        if (!user) {
+          throw new NotFoundException(`User with ID ${id} not found`);
+        }
+
+        // Active accounts must be deactivated before permanent deletion.
+        if (user.status === AccountStatus.ACTIVE) {
+          throw new ForbiddenException(
+            'Active user accounts cannot be permanently deleted. Deactivate the account first.',
+          );
+        }
+
+        if (user.status === AccountStatus.DEACTIVATED) {
+          // Deactivated accounts are eligible, subject to protected-record checks.
+        } else if (user.status === AccountStatus.PENDING) {
+          // A pending account must never have accepted an invitation.
+          if (user.invitationAcceptedAt) {
+            throw new ConflictException(
+              'This account has an invitation acceptance record and cannot be permanently deleted as pending.',
+            );
+          }
+
+          const acceptedInvitation = invitations.find(
+            (invitation) => invitation.acceptedAt !== null,
+          );
+
+          if (acceptedInvitation) {
+            throw new ConflictException(
+              'An accepted invitation prevents permanent deletion.',
+            );
+          }
+
+          const latestInvitation = invitations[0];
+
+          if (!latestInvitation) {
+            throw new ConflictException(
+              'The pending account has no invitation record to verify its expiry.',
+            );
+          }
+
+          if (latestInvitation.revokedAt) {
+            throw new ConflictException(
+              'The latest invitation was revoked. A pending account can only be permanently deleted after its invitation expires.',
+            );
+          }
+
+          if (latestInvitation.expiresAt > new Date()) {
+            throw new ConflictException(
+              'The invitation has not expired. Pending accounts can only be permanently deleted after invitation expiry.',
+            );
+          }
+        } else {
+          throw new ConflictException(
+            `Accounts with status ${user.status} are not eligible for permanent deletion.`,
+          );
+        }
+
+        // Facility mappings belong to the account, not its historical activity.
+        await manager.getRepository(UserLocation).delete({ userId: id });
+
+        // Role assignments must go before organization assignments, because
+        // userRoleAssignments.organizationAssignmentId is a RESTRICT foreign key.
+        await manager.getRepository(UserRoleAssignment).delete({ userId: id });
+
+        // userOrganizationAssignments.userId is RESTRICT, so these rows must be
+        // removed explicitly before the user row can be deleted.
+        await manager
+          .getRepository(UserOrganizationAssignment)
+          .delete({ userId: id });
+
+        // Sessions, refresh tokens and invitations for this account are removed
+        // by their ON DELETE CASCADE foreign keys when the user row is deleted.
+
+        await this.audit.record(
+          {
+            module: AuditModule.USERS,
+            action: AuditAction.DELETED,
+            actorUserId,
+            entityType: 'USER',
+            entityId: id,
+            description: 'User account permanently deleted',
+            beforeValues: {
+              email: user.email,
+              status: user.status,
+            },
+          },
+          manager,
+        );
+
+        // Other protected historical relationships remain subject to FK restrictions.
+        // If one exists, the whole transaction rolls back, including the cleanup above.
+        await userRepository.delete(id);
+      });
+    } catch (error: unknown) {
+      if (
+        error instanceof ConflictException ||
+        error instanceof ForbiddenException ||
+        error instanceof NotFoundException
+      ) {
+        throw error;
+      }
+
+      // Convert MySQL foreign-key restriction failures into a safe API conflict.
+      const databaseError = error as {
+        code?: string;
+        errno?: number;
+        driverError?: {
+          code?: string;
+          errno?: number;
+        };
+      };
+
+      const code = databaseError.driverError?.code ?? databaseError.code;
+      const errno = databaseError.driverError?.errno ?? databaseError.errno;
+
+      if (code === 'ER_ROW_IS_REFERENCED_2' || errno === 1451) {
+        throw new ConflictException(
+          'The user cannot be permanently deleted because protected records still reference this account.',
+        );
+      }
+
+      throw error;
+    }
+  }
+
   // Delete user.
   async delete(id: string): Promise<void> {
     await this.findOne(id);
@@ -473,10 +596,7 @@ export class UsersService {
   }
 
   // Soft-deactivate a user account and revoke its access.
-  async deactivate(
-    id: string,
-    deletedBy: string,
-  ): Promise<void> {
+  async deactivate(id: string, deletedBy: string): Promise<void> {
     await this.dataSource.transaction(async (manager) => {
       const userRepository = manager.getRepository(User);
 
@@ -486,23 +606,16 @@ export class UsersService {
       });
 
       if (!existingUser) {
-        throw new NotFoundException(
-          `User with ID ${id} not found`,
-        );
+        throw new NotFoundException(`User with ID ${id} not found`);
       }
 
       if (existingUser.status === AccountStatus.DEACTIVATED) {
-        throw new ConflictException(
-          'User account is already deactivated',
-        );
+        throw new ConflictException('User account is already deactivated');
       }
 
       // Revoke invitations before locking the user.
       // Invitation acceptance locks the invitation before the user.
-      await this.invitationsService.revokeUserInvitations(
-        id,
-        manager,
-      );
+      await this.invitationsService.revokeUserInvitations(id, manager);
 
       // Lock the account before changing its status.
       const user = await userRepository.findOne({
@@ -511,15 +624,11 @@ export class UsersService {
       });
 
       if (!user) {
-        throw new NotFoundException(
-          `User with ID ${id} not found`,
-        );
+        throw new NotFoundException(`User with ID ${id} not found`);
       }
 
       if (user.status === AccountStatus.DEACTIVATED) {
-        throw new ConflictException(
-          'User account is already deactivated',
-        );
+        throw new ConflictException('User account is already deactivated');
       }
 
       // Preserve the account's previous status for restoration.
@@ -530,10 +639,7 @@ export class UsersService {
       await userRepository.save(user);
 
       // Revoke all active login sessions in this transaction.
-      await this.sessionsService.revokeAllSessions(
-        id,
-        manager,
-      );
+      await this.sessionsService.revokeAllSessions(id, manager);
 
       // Set deletedAt using TypeORM's soft-delete mechanism.
       await userRepository.softDelete(id);
@@ -567,15 +673,11 @@ export class UsersService {
       });
 
       if (!user) {
-        throw new NotFoundException(
-          `User with ID ${id} not found`,
-        );
+        throw new NotFoundException(`User with ID ${id} not found`);
       }
 
       if (!user.deletedAt) {
-        throw new ConflictException(
-          'User account is not deactivated',
-        );
+        throw new ConflictException('User account is not deactivated');
       }
 
       if (!user.statusBeforeDeletion) {
