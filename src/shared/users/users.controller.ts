@@ -227,6 +227,37 @@ export class UsersController {
     return this.usersService.update(id, updateUserDto, request.user.id);
   }
 
+  // Permanently delete a user account.
+  @Delete(':id/permanent')
+  @RequirePermissions(
+    SystemModule.PLATFORM,
+    'platform.users.delete_permanently',
+  )
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({
+    summary: 'Permanently delete a user',
+    description:
+      'Permanently deletes a user account when no protected historical records depend on it. This action cannot be undone.',
+  })
+  @ApiNoContentResponse({
+    description: 'User account permanently deleted.',
+  })
+  @ApiNotFoundResponse({
+    type: ApiErrorResponseDto,
+    description: 'User account not found.',
+  })
+  @ApiConflictResponse({
+    type: ApiErrorResponseDto,
+    description:
+      'The account cannot be permanently deleted because protected records still reference it.',
+  })
+  permanentlyDelete(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Req() request: { user: { id: string } },
+  ) {
+    return this.usersService.permanentlyDelete(id, request.user.id);
+  }
+
   // Deactivate a user account.
   @Delete(':id')
   @RequirePermissions(SystemModule.PLATFORM, 'platform.users.deactivate')
