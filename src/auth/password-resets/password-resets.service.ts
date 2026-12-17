@@ -5,6 +5,7 @@ import { DataSource, IsNull } from 'typeorm';
 
 import { EmailService } from '../../shared/email/email.service.js';
 import { User } from '../../shared/users/entities/user.entity.js';
+import { normalizeEmail } from '../../shared/users/utils/normalize-email.js';
 import { AccountStatus } from '../../shared/users/enum/users.enum.js';
 import { UserSession } from '../sessions/entities/user-session.entity.js';
 import { PasswordService } from '../password.service.js';
@@ -68,7 +69,7 @@ export class PasswordResetsService {
 
       const user = await usersRepository.findOne({
         where: {
-          email,
+          normalizedEmail: normalizeEmail(email),
           status: AccountStatus.ACTIVE,
         },
       });
