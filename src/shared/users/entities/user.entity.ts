@@ -1,5 +1,7 @@
 import { Exclude } from 'class-transformer';
 import {
+  BeforeInsert,
+  BeforeUpdate,
   Column,
   CreateDateColumn,
   DeleteDateColumn,
@@ -11,12 +13,14 @@ import {
 } from 'typeorm';
 
 import { AccountStatus } from '../enum/users.enum.js';
+import { normalizeEmail } from '../utils/normalize-email.js';
 
 import { Invitation } from '../../invitations/entities/invitation.entity.js';
 import { UserOrganizationAssignment } from '../../user-organization-assignments/entities/user-organization-assignment.entity.js';
 
 @Entity('users')
 @Index('IDX_users_email', ['email'], { unique: true })
+@Index('UQ_users_normalizedEmail', ['normalizedEmail'], { unique: true })
 export class User {
   @PrimaryGeneratedColumn('uuid')
   id: string;
@@ -44,6 +48,23 @@ export class User {
     length: 255,
   })
   email: string;
+
+  // normalize email for case-insensitive uniqueness
+  @Column({
+    name: 'normalizedEmail',
+    type: 'varchar',
+    length: 255,
+  })
+  @Exclude()
+  normalizedEmail: string;
+
+  @BeforeInsert()
+  @BeforeUpdate()
+  setNormalizedEmail(): void {
+    if (this.email) {
+      this.normalizedEmail = normalizeEmail(this.email);
+    }
+  }
 
   // User's phone number.
   @Column({

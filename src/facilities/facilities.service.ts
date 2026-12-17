@@ -259,7 +259,12 @@ export class FacilitiesService {
     userId: string,
     assignmentId: string,
   ) {
-    return this.findAllForOperationalModule(query, userId, assignmentId);
+    return this.findAllForOperationalModule(
+      query,
+      userId,
+      assignmentId,
+      true,
+    );
   }
 
   // Shared assignment validation and database-level facility scoping.
@@ -267,6 +272,7 @@ export class FacilitiesService {
     query: ListFacilitiesQueryDto,
     userId: string,
     assignmentId: string,
+    allowCountySubCountyFilter = false,
   ) {
     const assignment = await this.assignmentRepository.findOne({
       where: {
@@ -296,9 +302,28 @@ export class FacilitiesService {
           throw new ForbiddenException('Invalid county assignment');
         }
 
-        // The assignment's county always takes precedence over request filters.
+        // The assigned county always limits the lookup. EmONC may further
+        // narrow the results to a sub-county within that county.
         scopedQuery.countyId = assignment.countyId;
-        scopedQuery.subCountyId = undefined;
+
+        if (allowCountySubCountyFilter && query.subCountyId) {
+          const subCounty = await this.subCountyRepository.findOne({
+            where: {
+              id: query.subCountyId,
+              countyId: assignment.countyId,
+            },
+          });
+
+          if (!subCounty) {
+            throw new ForbiddenException(
+              'The requested sub-county is outside your assigned county',
+            );
+          }
+
+          scopedQuery.subCountyId = subCounty.id;
+        } else {
+          scopedQuery.subCountyId = undefined;
+        }
         break;
 
       case OrganizationLevel.SUB_COUNTY:

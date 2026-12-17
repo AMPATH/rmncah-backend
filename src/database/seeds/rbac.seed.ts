@@ -252,6 +252,12 @@ const permissions = [
     module: SystemModule.PLATFORM,
   },
   {
+    code: 'platform.users.delete_permanently',
+    name: 'Permanently Delete Users',
+    description: 'Permanently delete user accounts when no protected records depend on them.',
+    module: SystemModule.PLATFORM,
+  },
+  {
     code: 'platform.roles.create',
     name: 'Create Roles',
     description: 'Create platform role definitions.',
@@ -858,6 +864,7 @@ const rolePermissionMappings: Record<string, string[]> = {
     'platform.users.read',
     'platform.users.update',
     'platform.users.deactivate',
+    'platform.users.delete_permanently',
     'platform.roles.create',
     'platform.roles.read',
     'platform.roles.update',
