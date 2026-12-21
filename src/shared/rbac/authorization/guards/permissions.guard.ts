@@ -80,8 +80,12 @@ export class PermissionsGuard implements CanActivate {
             SCOPE_INDEPENDENT_MPDSR_PERMISSIONS.includes(permission),
           ));
 
-    // Program Lead: approved scope-independent EMONC report permissions only.
+    // Program Lead: approved scope-independent EMONC report permissions.
+    // This is available only to endpoints explicitly opting in through
+    // RequireProgramLeadReportPermissions.
     const canUseScopeIndependentEmoncReportPermission =
+      !organizationAssignmentId &&
+      requiredPermissions.allowScopeIndependentEmoncReports === true &&
       module === 'EMONC' &&
       permissions.length > 0 &&
       permissions.every((permission) =>

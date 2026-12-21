@@ -57,7 +57,12 @@ export class SectionProgress {
     nullable: true,
   })
   startedAt: Date | null;
-
+   // Written section content completion timestamp
+  @Column({
+    type: 'datetime',
+    nullable: true,
+  })
+  contentCompletedAt: Date | null;
  
   @Column({
     type: 'datetime',

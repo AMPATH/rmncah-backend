@@ -6,6 +6,8 @@ import {
   BadRequestException,
 } from '@nestjs/common';
 
+import { ConfigService } from '@nestjs/config';
+
 import { randomUUID } from 'node:crypto';
 
 import { InjectRepository } from '@nestjs/typeorm';
@@ -66,6 +68,8 @@ export class NotificationsService {
     private readonly userRepository: Repository<User>,
 
     private readonly emailService: EmailService,
+
+    private readonly configService: ConfigService,
   ) {}
 
   /**
@@ -486,6 +490,43 @@ export class NotificationsService {
   }
 
   /**
+   * Escape text before inserting it into HTML email content.
+   */
+  private escapeHtml(value: string): string {
+    return value.replace(/[&<>"']/g, (character) => {
+      const entities: Record<string, string> = {
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#39;',
+      };
+
+      return entities[character];
+    });
+  }
+
+  /**
+   * Build an absolute frontend URL from the configured frontend URL
+   * and the notification's stored action URL.
+   */
+  private buildActionUrl(actionUrl: string): string {
+    const frontendUrl =
+      this.configService.getOrThrow<string>('FRONTEND_URL');
+
+    const resolvedUrl = new URL(actionUrl, frontendUrl);
+
+    if (
+      resolvedUrl.protocol !== 'http:' &&
+      resolvedUrl.protocol !== 'https:'
+    ) {
+      throw new Error('Notification action URL must use HTTP or HTTPS.');
+    }
+
+    return resolvedUrl.toString();
+  }
+
+  /**
    * Send email and update its delivery record.
    *
    * Delivery failures are recorded without throwing back into
@@ -520,10 +561,71 @@ export class NotificationsService {
       await this.deliveryRepository.save(delivery);
 
       try {
+        const actionUrl = notification.actionUrl
+          ? this.buildActionUrl(notification.actionUrl)
+          : undefined;
+
+        const isCohortNotification =
+          notification.entityType === 'COHORT';
+
+        const actionLabel = isCohortNotification
+          ? 'View my cohort'
+          : 'View details';
+
+        const loginInstruction = isCohortNotification
+          ? 'Log in to your RMNCAH System account to view your cohort and access your learning activities.'
+          : 'Log in to your RMNCAH System account to view the details.';
+
+        const emailText = actionUrl
+          ? `${notification.message}\n\n${loginInstruction}\n\n${actionLabel}: ${actionUrl}`
+          : notification.message;
+
+        const emailHtml = `
+          <div style="font-family: Arial, sans-serif; line-height: 1.6; color: #333;">
+            <h2>${this.escapeHtml(notification.title)}</h2>
+
+            <p>${this.escapeHtml(notification.message)}</p>
+
+            ${
+              actionUrl
+                ? `
+                  <p>${this.escapeHtml(loginInstruction)}</p>
+
+                  <p style="margin: 24px 0;">
+                    <a
+                      href="${this.escapeHtml(actionUrl)}"
+                      style="
+                        display: inline-block;
+                        padding: 12px 20px;
+                        background-color: #1769aa;
+                        color: #ffffff;
+                        text-decoration: none;
+                        border-radius: 5px;
+                        font-weight: bold;
+                      "
+                    >
+                      ${actionLabel}
+                    </a>
+                  </p>
+
+                  <p>
+                    If the button does not work, copy and paste this link into your browser:
+                    <br />
+                    <a href="${this.escapeHtml(actionUrl)}">
+                      ${this.escapeHtml(actionUrl)}
+                    </a>
+                  </p>
+                `
+                : ''
+            }
+          </div>
+        `;
+
         await this.emailService.sendEmail({
           to: recipient.email,
           subject: notification.title,
-          text: notification.message,
+          text: emailText,
+          html: emailHtml,
         });
 
         delivery.status = NotificationDeliveryStatus.SENT;

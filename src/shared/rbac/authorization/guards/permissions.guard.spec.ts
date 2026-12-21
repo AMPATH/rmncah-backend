@@ -161,7 +161,7 @@ describe('PermissionsGuard', () => {
       );
     });
 
-    it('should allow Program Lead report permissions without an organization assignment', async () => {
+    it('should allow opted-in Program Lead report permissions without an organization assignment', async () => {
       const permissions = [
         'emonc.reports.read',
         'emonc.reports.export',
@@ -170,6 +170,7 @@ describe('PermissionsGuard', () => {
       vi.mocked(reflector.getAllAndOverride).mockReturnValue({
         module: SystemModule.EMONC,
         permissions,
+        allowScopeIndependentEmoncReports: true,
       } satisfies RequiredPermissionsMetadata);
 
       mockHasAllPermissions.mockResolvedValue(true);
@@ -184,6 +185,20 @@ describe('PermissionsGuard', () => {
         SystemModule.EMONC,
         undefined,
       );
+    });
+
+    it('should reject scope-independent report access when the endpoint has not opted in', async () => {
+      vi.mocked(reflector.getAllAndOverride).mockReturnValue({
+        module: SystemModule.EMONC,
+        permissions: ['emonc.reports.read'],
+      } satisfies RequiredPermissionsMetadata);
+
+      await expect(
+        guard.canActivate(createMockContext({ id: 'program-lead-uuid' })),
+      ).rejects.toThrow(ForbiddenException);
+
+      expect(mockHasAllPermissions).not.toHaveBeenCalled();
+      expect(mockHasAnyPermission).not.toHaveBeenCalled();
     });
 
     it('should pass a supplied assignment when checking Program Lead report permissions', async () => {

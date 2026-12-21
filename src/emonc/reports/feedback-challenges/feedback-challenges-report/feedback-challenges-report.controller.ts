@@ -1,3 +1,4 @@
+
 import {
   Controller,
   Get,
@@ -23,7 +24,11 @@ import { PermissionsGuard } from '../../../../shared/rbac/authorization/guards/p
 
 import { SystemModule } from '../../../../shared/rbac/enum/system-module.enum.js';
 import { JwtAuthGuard } from '../../../../auth/guards/jwt-auth.guard.js';
-import { RequirePermissions } from '../../../../shared/rbac/authorization/decorators/permissions.decorator.js';
+
+import {
+  RequirePermissions,
+  RequireProgramLeadReportPermissions,
+} from '../../../../shared/rbac/authorization/decorators/permissions.decorator.js';
 
 interface AuthenticatedRequest extends Request {
   user: {
@@ -219,7 +224,10 @@ export class FeedbackChallengesReportController {
   // ---------------------------------------------------------
 
   @Get('feedback-challenges/program')
-  @RequirePermissions(SystemModule.EMONC, 'emonc.reports.read')
+  @RequireProgramLeadReportPermissions(
+    SystemModule.EMONC,
+    'emonc.reports.read',
+  )
   getProgramFeedbackChallengesReport(
     @Req() req: AuthenticatedRequest,
     @Query() filter: ReportFilterDto,
@@ -232,7 +240,10 @@ export class FeedbackChallengesReportController {
   }
 
   @Get('feedback/program')
-  @RequirePermissions(SystemModule.EMONC, 'emonc.reports.read')
+  @RequireProgramLeadReportPermissions(
+    SystemModule.EMONC,
+    'emonc.reports.read',
+  )
   getProgramFeedbackReport(
     @Req() req: AuthenticatedRequest,
     @Query() filter: ReportFilterDto,
@@ -245,7 +256,10 @@ export class FeedbackChallengesReportController {
   }
 
   @Get('challenges/program')
-  @RequirePermissions(SystemModule.EMONC, 'emonc.reports.read')
+  @RequireProgramLeadReportPermissions(
+    SystemModule.EMONC,
+    'emonc.reports.read',
+  )
   getProgramChallengeReport(
     @Req() req: AuthenticatedRequest,
     @Query() filter: ReportFilterDto,
@@ -262,7 +276,10 @@ export class FeedbackChallengesReportController {
   // ---------------------------------------------------------
 
   @Get('feedback-challenges/program/export')
-  @RequirePermissions(SystemModule.EMONC, 'emonc.reports.export')
+  @RequireProgramLeadReportPermissions(
+    SystemModule.EMONC,
+    'emonc.reports.export',
+  )
   async exportProgramFeedbackChallengesReport(
     @Req() req: AuthenticatedRequest,
     @Query() filter: ReportFilterDto,
@@ -291,7 +308,10 @@ export class FeedbackChallengesReportController {
   // ---------------------------------------------------------
 
   @Get('feedback-challenges/program/pdf')
-  @RequirePermissions(SystemModule.EMONC, 'emonc.reports.export')
+  @RequireProgramLeadReportPermissions(
+    SystemModule.EMONC,
+    'emonc.reports.export',
+  )
   async exportProgramFeedbackChallengesPdf(
     @Req() req: AuthenticatedRequest,
     @Query() filter: ReportFilterDto,

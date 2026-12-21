@@ -1,4 +1,3 @@
-
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 
@@ -14,6 +13,7 @@ import { Facility } from '../../facilities/entities/facility.entity.js';
 import { User } from '../../shared/users/entities/user.entity.js';
 import { AuthorizationModule } from '../../shared/rbac/authorization/authorization.module.js';
 import { NotificationsModule } from '../notifications/notifications.module.js';
+import { ProgressModule } from '../progress/progress.module.js';
 
 @Module({
   imports: [
@@ -27,6 +27,7 @@ import { NotificationsModule } from '../notifications/notifications.module.js';
     CohortModuleAssignmentsModule,
     AuthorizationModule,
     NotificationsModule,
+    ProgressModule,
   ],
   controllers: [CohortsController],
   providers: [CohortsService],

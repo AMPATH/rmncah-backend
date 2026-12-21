@@ -65,6 +65,7 @@ export class ProgramLeadReportService {
       .andWhere('role.scopeType = :scopeType', {
         scopeType: RoleScopeType.ROLE_ONLY,
       })
+      .andWhere('assignment.organizationAssignmentId IS NULL')
       .andWhere('role.isActive = :roleActive', {
         roleActive: true,
       })
@@ -263,8 +264,7 @@ export class ProgramLeadReportService {
         countyEntry.completedMentees +=
           summary.completedMentees ?? 0;
         countyEntry.totalModules += summary.totalModules ?? 0;
-        countyEntry.completedModules +=
-          summary.completedModules ?? 0;
+        countyEntry.completedModules += summary.completedModules ?? 0;
         countyEntry.totalAssessmentAttempts +=
           summary.totalAssessmentAttempts ?? 0;
         countyEntry.passedAttempts += summary.passedAttempts ?? 0;
