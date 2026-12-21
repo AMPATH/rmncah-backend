@@ -18,8 +18,7 @@ import {
 
 import { FileInterceptor } from '@nestjs/platform-express';
 
-import { diskStorage } from 'multer';
-import { extname } from 'node:path';
+import { memoryStorage } from 'multer';
 
 import { ContentLibraryService } from './content-library.service.js';
 
@@ -37,19 +36,7 @@ import { EmoncRole } from '../../../shared/enums/emonc-role.enum.js';
 
 const contentLibraryUpload = () =>
   FileInterceptor('file', {
-    storage: diskStorage({
-      destination: './uploads/content-library',
-
-      filename: (req, file, callback) => {
-        const uniqueSuffix =
-          `${Date.now()}-${Math.round(Math.random() * 1e9)}`;
-
-        callback(
-          null,
-          `${uniqueSuffix}${extname(file.originalname)}`,
-        );
-      },
-    }),
+    storage: memoryStorage(),
 
     limits: {
       fileSize: 5 * 1024 * 1024,
