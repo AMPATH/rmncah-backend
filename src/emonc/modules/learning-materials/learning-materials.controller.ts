@@ -147,7 +147,7 @@ export class LearningMaterialsController {
   findOne(
     @Param('id', ParseUUIDPipe) id: string,
   ) {
-    return this.learningMaterialsService.findOne(id);
+    return this.learningMaterialsService.findOneResponse(id);
   }
 
   @Patch(':id')
