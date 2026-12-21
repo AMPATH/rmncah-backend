@@ -1,4 +1,3 @@
-
 import {
   CanActivate,
   ExecutionContext,
@@ -108,28 +107,33 @@ export class PermissionsGuard implements CanActivate {
       );
     }
 
-    // Programme-wide Program Lead reports do not use a county assignment
-    // to resolve their report permissions.
-    const effectiveAssignmentId =
-      canUseScopeIndependentEmoncReportPermission
-        ? undefined
-        : organizationAssignmentId;
-
-    // One permission lookup for the whole check.
-    const authorized =
+    // Helper: runs one permission lookup for a given assignment id.
+    const check = (assignmentId?: string) =>
       requiredPermissions.match === 'ANY'
-        ? await this.authorizationService.hasAnyPermission(
+        ? this.authorizationService.hasAnyPermission(
             user.id,
             permissions,
             module,
-            effectiveAssignmentId,
+            assignmentId,
           )
-        : await this.authorizationService.hasAllPermissions(
+        : this.authorizationService.hasAllPermissions(
             user.id,
             permissions,
             module,
-            effectiveAssignmentId,
+            assignmentId,
           );
+
+    // 1) Try with the selected county assignment (County Mentor).
+    let authorized = await check(organizationAssignmentId);
+
+    // 2) Program Lead has no county assignment, so retry without it.
+    if (
+      !authorized &&
+      canUseScopeIndependentEmoncReportPermission &&
+      organizationAssignmentId
+    ) {
+      authorized = await check(undefined);
+    }
 
     if (!authorized) {
       throw new ForbiddenException(
