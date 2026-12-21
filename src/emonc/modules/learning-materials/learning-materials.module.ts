@@ -1,5 +1,6 @@
 
 import { Module } from '@nestjs/common';
+import { FileStorageModule } from '../../../shared/file-storage/file-storage.module.js';
 import { TypeOrmModule } from '@nestjs/typeorm';
 
 import { LearningMaterial } from './entities/learning-material.entity.js';
@@ -18,6 +19,7 @@ import { RolesGuard } from '../../../shared/rbac/roles/guards/roles.guard.js';
 
 @Module({
   imports: [
+    FileStorageModule,
     TypeOrmModule.forFeature([
       LearningMaterial,
       TrainingModule,
