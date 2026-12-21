@@ -34,21 +34,20 @@ export const envValidationSchema = Joi.object({
 
   FRONTEND_URL: Joi.string().uri().required(),
 
-  // S3-compatible object storage
-  STORAGE_BUCKET: Joi.string().trim().optional(),
+  // SeaweedFS S3-compatible object storage
+  STORAGE_BUCKET: Joi.string().trim().required(),
 
   STORAGE_REGION: Joi.string().trim().default('us-east-1'),
 
-  STORAGE_ENDPOINT: Joi.string().uri().optional(),
+  STORAGE_ENDPOINT: Joi.string().uri().required(),
 
-  STORAGE_ACCESS_KEY_ID: Joi.string().trim().optional(),
+  STORAGE_ACCESS_KEY_ID: Joi.string().trim().required(),
 
-  STORAGE_SECRET_ACCESS_KEY: Joi.string().optional(),
+  STORAGE_SECRET_ACCESS_KEY: Joi.string().required(),
 
-  STORAGE_FORCE_PATH_STYLE: Joi.boolean().default(false),
+  STORAGE_FORCE_PATH_STYLE: Joi.boolean().default(true),
 
   STORAGE_PRESIGNED_URL_EXPIRES_IN: Joi.number()
-
     .integer()
     .min(60)
     .max(604800)
