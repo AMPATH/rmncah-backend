@@ -3,16 +3,17 @@ import {
   BadRequestException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
-  StreamableFile,
 } from '@nestjs/common';
 
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 
-import { createReadStream } from 'node:fs';
-import { access, unlink } from 'node:fs/promises';
-import { basename, join } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { extname } from 'node:path';
+
+import { FileStorageService } from '../../../shared/file-storage/file-storage.service.js';
 
 import { LearningMaterial } from './entities/learning-material.entity.js';
 import { TrainingModule } from '../training-modules/entities/training-module.entity.js';
@@ -35,6 +36,8 @@ import { AuditModule } from '../../../shared/audit/enums/audit-module.enum.js';
 
 @Injectable()
 export class LearningMaterialsService {
+  private readonly logger = new Logger(LearningMaterialsService.name);
+
   constructor(
     @InjectRepository(LearningMaterial)
     private readonly learningMaterialRepository: Repository<LearningMaterial>,
@@ -49,6 +52,8 @@ export class LearningMaterialsService {
     private readonly cohortModuleAssignmentRepository: Repository<CohortModuleAssignment>,
 
     private readonly audit: AuditService,
+
+    private readonly fileStorage: FileStorageService,
   ) {}
 
   // Find and validate the parent training module.
@@ -149,11 +154,11 @@ export class LearningMaterialsService {
     return Boolean(assignment);
   }
 
-  // Securely download a learning material.
+  // Securely generate a private SeaweedFS download URL.
   async download(
     id: string,
     userId: string,
-  ): Promise<StreamableFile> {
+  ): Promise<string> {
     const material = await this.findOne(id);
 
     if (!material.isActive) {
@@ -168,7 +173,7 @@ export class LearningMaterialsService {
       );
     }
 
-    if (!material.fileUrl) {
+    if (!material.storageKey) {
       throw new NotFoundException(
         'No uploaded file is available for this learning material',
       );
@@ -176,9 +181,8 @@ export class LearningMaterialsService {
 
     const roles = await this.getActiveEmoncRoles(userId);
 
-    // Program Lead has access to all active learning materials.
     if (roles.includes('PROGRAM_LEAD')) {
-      // Access granted.
+      // Program Lead has access to all active learning materials.
     } else if (roles.includes('MENTOR')) {
       const hasAccess = await this.mentorHasModuleAccess(
         userId,
@@ -207,40 +211,26 @@ export class LearningMaterialsService {
       );
     }
 
-    // Resolve the file inside the private upload directory.
-    const filename = basename(material.fileUrl);
-
-    if (!filename || filename === '.' || filename === '..') {
-      throw new NotFoundException(
-        'The learning material file could not be located',
-      );
-    }
-
-    const filePath = join(
-      process.cwd(),
-      'uploads',
-      'learning-materials',
-      filename,
+    return this.fileStorage.createDownloadUrl(
+      material.storageKey,
+      undefined,
+      material.fileName ?? undefined,
     );
+  }
 
-    try {
-      await access(filePath);
-    } catch {
-      throw new NotFoundException(
-        'The learning material file could not be found on the server',
-      );
-    }
+  // Remove internal object-storage identifiers from API responses.
+  private toResponse(
+    material: LearningMaterial,
+  ): Omit<LearningMaterial, 'storageKey'> {
+    const { storageKey, ...response } = material;
+    return response;
+  }
 
-    const downloadName = (
-      material.fileName || filename
-    ).replace(/[\r\n"]/g, '_');
-
-    const stream = createReadStream(filePath);
-
-    return new StreamableFile(stream, {
-      type: material.mimeType || 'application/octet-stream',
-      disposition: `attachment; filename="${downloadName}"`,
-    });
+  // Retrieve one learning material for an API response.
+  async findOneResponse(
+    id: string,
+  ): Promise<Omit<LearningMaterial, 'storageKey'>> {
+    return this.toResponse(await this.findOne(id));
   }
 
   // Create a learning material.
@@ -249,7 +239,7 @@ export class LearningMaterialsService {
     createLearningMaterialDto: CreateLearningMaterialDto,
     file?: Express.Multer.File,
     actorUserId?: string | null,
-  ): Promise<LearningMaterial> {
+  ): Promise<Omit<LearningMaterial, 'storageKey'>> {
     const { trainingModuleId, ...materialData } =
       createLearningMaterialDto;
 
@@ -274,13 +264,16 @@ export class LearningMaterialsService {
       );
     }
 
+    const storageKey = file
+      ? await this.uploadFile(file)
+      : null;
+
     const material = this.learningMaterialRepository.create({
       ...materialData,
       trainingModuleId,
       trainingModule,
-      fileUrl: file
-        ? `/uploads/learning-materials/${file.filename}`
-        : null,
+      fileUrl: null,
+      storageKey,
       fileName: file?.originalname ?? null,
       mimeType: file?.mimetype ?? null,
       fileSize: file?.size ?? null,
@@ -292,8 +285,14 @@ export class LearningMaterialsService {
       isActive: true,
     });
 
-    const saved =
-      await this.learningMaterialRepository.save(material);
+    let saved: LearningMaterial;
+
+    try {
+      saved = await this.learningMaterialRepository.save(material);
+    } catch (error) {
+      await this.deleteStoredFile(storageKey);
+      throw error;
+    }
 
     await this.audit.recordSafe({
       module: AuditModule.EMONC,
@@ -309,7 +308,39 @@ export class LearningMaterialsService {
       },
     });
 
-    return saved;
+    return this.toResponse(saved);
+  }
+
+  private async uploadFile(
+    file: Express.Multer.File,
+  ): Promise<string> {
+    const extension = extname(file.originalname).toLowerCase();
+    const key = `emonc/learning-materials/${randomUUID()}${extension}`;
+
+    await this.fileStorage.upload({
+      key,
+      body: file.buffer,
+      contentType: file.mimetype,
+      contentLength: file.size,
+    });
+
+    return key;
+  }
+
+  private async deleteStoredFile(
+    key: string | null,
+  ): Promise<void> {
+    if (!key) return;
+
+    try {
+      await this.fileStorage.delete(key);
+    } catch (error) {
+      this.logger.warn(
+        `Could not delete Learning Material object ${key}: ${
+          error instanceof Error ? error.message : 'Unknown error'
+        }`,
+      );
+    }
   }
 
   // Retrieve learning materials belonging to a training module.
@@ -350,7 +381,7 @@ export class LearningMaterialsService {
       .getManyAndCount();
 
     return {
-      data,
+      data: data.map((material) => this.toResponse(material)),
       meta: {
         total,
         page,
@@ -382,7 +413,7 @@ export class LearningMaterialsService {
     updateLearningMaterialDto: UpdateLearningMaterialDto,
     file?: Express.Multer.File,
     actorUserId?: string | null,
-  ): Promise<LearningMaterial> {
+  ): Promise<Omit<LearningMaterial, 'storageKey'>> {
     const material = await this.findOne(id);
 
     await this.ensureModuleIsEditable(material.trainingModuleId);
@@ -411,7 +442,10 @@ export class LearningMaterialsService {
       );
     }
 
-    const oldFileUrl = material.fileUrl;
+    const previousStorageKey = material.storageKey;
+    const uploadedStorageKey = file
+      ? await this.uploadFile(file)
+      : null;
 
     const changedKeys = Object.keys(updateData);
     const current = material as unknown as Record<string, unknown>;
@@ -424,14 +458,29 @@ export class LearningMaterialsService {
     Object.assign(material, updateData);
 
     if (file) {
-      material.fileUrl = `/uploads/learning-materials/${file.filename}`;
+      material.fileUrl = null;
+      material.storageKey = uploadedStorageKey;
       material.fileName = file.originalname;
       material.mimeType = file.mimetype;
       material.fileSize = file.size;
     }
 
-    const updatedMaterial =
-      await this.learningMaterialRepository.save(material);
+    let updatedMaterial: LearningMaterial;
+
+    try {
+      updatedMaterial =
+        await this.learningMaterialRepository.save(material);
+    } catch (error) {
+      await this.deleteStoredFile(uploadedStorageKey);
+      throw error;
+    }
+
+    if (
+      previousStorageKey &&
+      previousStorageKey !== updatedMaterial.storageKey
+    ) {
+      await this.deleteStoredFile(previousStorageKey);
+    }
 
     const savedValues =
       updatedMaterial as unknown as Record<string, unknown>;
@@ -467,43 +516,7 @@ export class LearningMaterialsService {
       });
     }
 
-    if (file && oldFileUrl) {
-      await this.deletePhysicalFile(oldFileUrl);
-    }
-
-    return updatedMaterial;
-  }
-
-  // Delete physical file from storage.
-  private async deletePhysicalFile(
-    fileUrl: string | null,
-  ): Promise<void> {
-    if (!fileUrl) {
-      return;
-    }
-
-    const filename = basename(fileUrl);
-
-    const filePath = join(
-      process.cwd(),
-      'uploads',
-      'learning-materials',
-      filename,
-    );
-
-    try {
-      await unlink(filePath);
-    } catch (error) {
-      if (
-        error instanceof Error &&
-        'code' in error &&
-        error.code === 'ENOENT'
-      ) {
-        return;
-      }
-
-      throw error;
-    }
+    return this.toResponse(updatedMaterial);
   }
 
   // Delete a learning material.
@@ -517,7 +530,7 @@ export class LearningMaterialsService {
 
     const removedModuleId = material.trainingModuleId;
     const removedType = material.type;
-    const removedFileUrl = material.fileUrl;
+    const removedStorageKey = material.storageKey;
 
     await this.learningMaterialRepository.remove(material);
 
@@ -534,6 +547,7 @@ export class LearningMaterialsService {
       },
     });
 
-    await this.deletePhysicalFile(removedFileUrl);
+    await this.deleteStoredFile(removedStorageKey);
   }
+
 }
