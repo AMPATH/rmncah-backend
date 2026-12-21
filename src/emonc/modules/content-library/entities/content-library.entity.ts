@@ -1,4 +1,3 @@
-
 import {
   Column,
   CreateDateColumn,
@@ -31,6 +30,9 @@ export class ContentLibrary {
 
   @Column({ type: 'varchar', length: 500, nullable: true })
   fileUrl: string | null;
+
+  @Column({ type: 'varchar', length: 500, nullable: true })
+  storageKey: string | null;
 
   @Column({ type: 'varchar', length: 255, nullable: true })
   fileName: string | null;
