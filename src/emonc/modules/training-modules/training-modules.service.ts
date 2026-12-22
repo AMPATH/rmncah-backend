@@ -10,7 +10,6 @@ import { Repository } from 'typeorm';
 
 import { TrainingModule } from './entities/training-module.entity.js';
 import { ModuleSection } from '../module-sections/entities/module-section.entity.js';
-import { LearningMaterial } from '../learning-materials/entities/learning-material.entity.js';
 
 import { CreateTrainingModuleDto } from './dto/create-training-module.dto.js';
 import { UpdateTrainingModuleDto } from './dto/update-training-module.dto.js';
@@ -30,10 +29,6 @@ export class TrainingModulesService {
 
     @InjectRepository(ModuleSection)
     private readonly moduleSectionRepository: Repository<ModuleSection>,
-
-    @InjectRepository(LearningMaterial)
-    private readonly learningMaterialRepository: Repository<LearningMaterial>,
-
     private readonly audit: AuditService,
   ) {}
 
@@ -191,31 +186,39 @@ export class TrainingModulesService {
 
     // A module must have at least one active section.
     const activeSections =
-      await this.moduleSectionRepository.count({
+      await this.moduleSectionRepository.find({
         where: {
           trainingModuleId: id,
           isActive: true,
         },
+        order: {
+          displayOrder: 'ASC',
+        },
       });
 
-    if (activeSections === 0) {
+    if (activeSections.length === 0) {
       throw new BadRequestException(
         'A training module must have at least one active section before publishing',
       );
     }
 
-    // A module must have at least one active module-level material.
-    const activeMaterial =
-      await this.learningMaterialRepository.findOne({
-        where: {
-          trainingModuleId: id,
-          isActive: true,
-        },
-      });
+    // Every active section must have its own complete PDF attachment.
+    const sectionsMissingPdf = activeSections.filter(
+      (section) =>
+        !section.storageKey ||
+        !section.fileName ||
+        section.mimeType !== 'application/pdf' ||
+        !section.fileSize ||
+        section.fileSize <= 0,
+    );
 
-    if (!activeMaterial) {
+    if (sectionsMissingPdf.length > 0) {
+      const sectionTitles = sectionsMissingPdf
+        .map((section) => section.title)
+        .join(', ');
+
       throw new BadRequestException(
-        'A training module must have an active learning material before publishing',
+        `Every active section must have its own valid PDF before publishing. Missing or invalid PDFs: ${sectionTitles}`,
       );
     }
 
