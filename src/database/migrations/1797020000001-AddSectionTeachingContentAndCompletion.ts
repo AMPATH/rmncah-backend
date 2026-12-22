@@ -1,9 +1,9 @@
 import { MigrationInterface, QueryRunner } from 'typeorm';
 
-export class AddSectionTeachingContentAndCompletion1797020000000
+export class AddSectionTeachingContentAndCompletion1797020000001
   implements MigrationInterface
 {
-  name = 'AddSectionTeachingContentAndCompletion1797020000000';
+  name = 'AddSectionTeachingContentAndCompletion1797020000001';
 
   public async up(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(`

@@ -20,7 +20,10 @@ import { CaseRecommendationAssignment } from '../recommendation-assignments/enti
 import { RecommendationAssignmentStatus } from '../recommendation-assignments/enums/recommendation-assignment.enum.js';
 import { ApprovalsService } from '../approvals/approvals.service.js';
 import { RecommendationEscalationsService } from '../recommendation-escalations/recommendation-escalations.service.js';
-import { FileStorageService } from '../../shared/file-storage/file-storage.service.js';
+import {
+  FileStorageService,
+  type DownloadObjectResult,
+} from '../../shared/file-storage/file-storage.service.js';
 
 import { RecommendationActivity } from './entities/recommendation-activity.entity.js';
 import { RecommendationCompletionSubmission } from './entities/recommendation-completion-submission.entity.js';
@@ -509,18 +512,19 @@ export class RecommendationActivitiesService {
     }));
   }
 
-  async createEvidenceDownloadUrl(
+  async downloadEvidence(
     evidenceId: string,
     userId: string,
     organizationAssignmentId: string,
-  ): Promise<{
-    id: string;
-    originalFilename: string;
-    contentType: string;
-    sizeBytes: number;
-    uploadedAt: Date;
-    downloadUrl: string;
-  }> {
+  ): Promise<
+    DownloadObjectResult & {
+      id: string;
+      originalFilename: string;
+      contentType: string;
+      sizeBytes: number;
+      uploadedAt: Date;
+    }
+  > {
     const evidence = await this.evidenceRepository.findOne({
       where: { id: evidenceId },
       relations: { submission: true },
@@ -541,19 +545,17 @@ export class RecommendationActivitiesService {
       organizationAssignmentId,
     );
 
-    const downloadUrl = await this.fileStorageService.createDownloadUrl(
+    const download = await this.fileStorageService.download(
       evidence.objectKey,
-      undefined,
-      evidence.originalFilename,
     );
 
     return {
+      ...download,
       id: evidence.id,
       originalFilename: evidence.originalFilename,
       contentType: evidence.contentType,
       sizeBytes: evidence.sizeBytes,
       uploadedAt: evidence.uploadedAt,
-      downloadUrl,
     };
   }
 

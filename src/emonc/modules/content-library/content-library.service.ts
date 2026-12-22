@@ -3,6 +3,7 @@ import {
   Injectable,
   NotFoundException,
   BadRequestException,
+  Logger,
 } from '@nestjs/common';
 
 import { InjectRepository } from '@nestjs/typeorm';
@@ -14,7 +15,14 @@ import { CreateContentLibraryDto } from './dto/create-content-library.dto.js';
 import { UpdateContentLibraryDto } from './dto/update-content-library.dto.js';
 import { ContentLibraryQueryDto } from './dto/content-library-query.dto.js';
 
+import { randomUUID } from 'node:crypto';
+import { extname } from 'node:path';
+
 import { LearningMaterialType } from '../learning-materials/enums/learning-material-type.enum.js';
+import {
+  FileStorageService,
+  type DownloadObjectResult,
+} from '../../../shared/file-storage/file-storage.service.js';
 
 import { AuditService } from '../../../shared/audit/audit.service.js';
 import { AuditAction } from '../../../shared/audit/enums/audit-action.enum.js';
@@ -22,40 +30,102 @@ import { AuditModule } from '../../../shared/audit/enums/audit-module.enum.js';
 
 @Injectable()
 export class ContentLibraryService {
+  private readonly logger = new Logger(ContentLibraryService.name);
+
   constructor(
     @InjectRepository(ContentLibrary)
     private readonly contentLibraryRepository: Repository<ContentLibrary>,
 
     private readonly audit: AuditService,
+
+    private readonly fileStorage: FileStorageService,
   ) {}
+
+  private async uploadFile(file: Express.Multer.File): Promise<string> {
+    const extension = extname(file.originalname).toLowerCase();
+    const key = `emonc/content-library/${randomUUID()}${extension}`;
+
+    await this.fileStorage.upload({
+      key,
+      body: file.buffer,
+      contentType: file.mimetype,
+      contentLength: file.size,
+    });
+
+    return key;
+  }
+
+  private async deleteStoredFile(key: string | null): Promise<void> {
+    if (!key) return;
+
+    try {
+      await this.fileStorage.delete(key);
+    } catch (error) {
+      this.logger.warn(
+        `Could not delete Content Library object ${key}: ${
+          error instanceof Error ? error.message : 'Unknown error'
+        }`,
+      );
+    }
+  }
+
+  private async toResponse(content: ContentLibrary) {
+    const { storageKey, ...response } = content;
+
+    return {
+      ...response,
+      fileUrl: storageKey
+        ? `/api/emonc/content-library/${content.id}/download`
+        : content.fileUrl,
+    };
+  }
+
+  private async findEntity(id: string): Promise<ContentLibrary> {
+    const content = await this.contentLibraryRepository.findOne({
+      where: { id },
+    });
+
+    if (!content) {
+      throw new NotFoundException(
+        `Content library resource with ID ${id} not found`,
+      );
+    }
+
+    return content;
+  }
 
   async create(
     createContentLibraryDto: CreateContentLibraryDto,
     file?: Express.Multer.File,
     actorUserId?: string | null,
-  ): Promise<ContentLibrary> {
+  ) {
     const { type, externalUrl } = createContentLibraryDto;
 
     this.validateResource(type, file, externalUrl);
 
+    const storageKey = file ? await this.uploadFile(file) : null;
+
     const content = this.contentLibraryRepository.create({
       ...createContentLibraryDto,
-
-      fileUrl: file
-        ? `/uploads/content-library/${file.filename}`
-        : null,
-
+      fileUrl: null,
+      storageKey,
       fileName: file?.originalname ?? null,
       mimeType: file?.mimetype ?? null,
       fileSize: file?.size ?? null,
-
       externalUrl:
         type === LearningMaterialType.VIDEO
           ? externalUrl ?? null
           : null,
     });
 
-    const saved = await this.contentLibraryRepository.save(content);
+    let saved: ContentLibrary;
+
+    try {
+      saved = await this.contentLibraryRepository.save(content);
+    } catch (error) {
+      await this.deleteStoredFile(storageKey);
+      throw error;
+    }
 
     await this.audit.recordSafe({
       module: AuditModule.EMONC,
@@ -67,7 +137,7 @@ export class ContentLibraryService {
       metadata: { type: saved.type, hasUploadedFile: Boolean(file) },
     });
 
-    return saved;
+    return this.toResponse(saved);
   }
 
   async findAll(query: ContentLibraryQueryDto) {
@@ -99,7 +169,7 @@ export class ContentLibraryService {
     const [data, total] = await queryBuilder.getManyAndCount();
 
     return {
-      data,
+      data: await Promise.all(data.map((content) => this.toResponse(content))),
       meta: {
         total,
         page,
@@ -109,18 +179,33 @@ export class ContentLibraryService {
     };
   }
 
-  async findOne(id: string): Promise<ContentLibrary> {
-    const content = await this.contentLibraryRepository.findOne({
-      where: { id },
-    });
+  async findOne(id: string) {
+    return this.toResponse(await this.findEntity(id));
+  }
 
-    if (!content) {
+  async downloadFile(
+    id: string,
+  ): Promise<
+    DownloadObjectResult & {
+      fileName: string;
+      mimeType: string | null;
+    }
+  > {
+    const content = await this.findEntity(id);
+
+    if (!content.isActive || !content.storageKey) {
       throw new NotFoundException(
-        `Content library resource with ID ${id} not found`,
+        'The requested content library file was not found.',
       );
     }
 
-    return content;
+    const download = await this.fileStorage.download(content.storageKey);
+
+    return {
+      ...download,
+      fileName: content.fileName ?? 'content-library-file',
+      mimeType: content.mimeType,
+    };
   }
 
   async update(
@@ -128,8 +213,8 @@ export class ContentLibraryService {
     updateContentLibraryDto: UpdateContentLibraryDto,
     file?: Express.Multer.File,
     actorUserId?: string | null,
-  ): Promise<ContentLibrary> {
-    const content = await this.findOne(id);
+  ) {
+    const content = await this.findEntity(id);
 
     const updatedType =
       updateContentLibraryDto.type ?? content.type;
@@ -143,7 +228,7 @@ export class ContentLibraryService {
       updatedType,
       file,
       updatedExternalUrl,
-      !file && !content.fileUrl,
+      !file && !content.storageKey && !content.fileUrl,
     );
 
     const changedKeys = Object.keys(updateContentLibraryDto);
@@ -154,18 +239,21 @@ export class ContentLibraryService {
       previousValues[key] = current[key] ?? null;
     }
 
+    const previousStorageKey = content.storageKey;
+    const uploadedStorageKey = file ? await this.uploadFile(file) : null;
+
     Object.assign(content, updateContentLibraryDto);
 
     if (file) {
-      content.fileUrl =
-        `/uploads/content-library/${file.filename}`;
-
+      content.storageKey = uploadedStorageKey;
+      content.fileUrl = null;
       content.fileName = file.originalname;
       content.mimeType = file.mimetype;
       content.fileSize = file.size;
     }
 
     if (updatedType === LearningMaterialType.VIDEO) {
+      content.storageKey = null;
       content.fileUrl = null;
       content.fileName = null;
       content.mimeType = null;
@@ -175,7 +263,18 @@ export class ContentLibraryService {
       content.externalUrl = null;
     }
 
-    const saved = await this.contentLibraryRepository.save(content);
+    let saved: ContentLibrary;
+
+    try {
+      saved = await this.contentLibraryRepository.save(content);
+    } catch (error) {
+      await this.deleteStoredFile(uploadedStorageKey);
+      throw error;
+    }
+
+    if (previousStorageKey && previousStorageKey !== saved.storageKey) {
+      await this.deleteStoredFile(previousStorageKey);
+    }
 
     const savedValues = saved as unknown as Record<string, unknown>;
     const beforeValues: Record<string, unknown> = {};
@@ -204,14 +303,14 @@ export class ContentLibraryService {
       });
     }
 
-    return saved;
+    return this.toResponse(saved);
   }
 
   async deactivate(
     id: string,
     actorUserId?: string | null,
-  ): Promise<ContentLibrary> {
-    const content = await this.findOne(id);
+  ) {
+    const content = await this.findEntity(id);
 
     content.isActive = false;
 
@@ -228,18 +327,21 @@ export class ContentLibraryService {
       afterValues: { isActive: false },
     });
 
-    return saved;
+    return this.toResponse(saved);
   }
 
   async remove(
     id: string,
     actorUserId?: string | null,
   ): Promise<{ message: string }> {
-    const content = await this.findOne(id);
+    const content = await this.findEntity(id);
 
     const removedType = content.type;
+    const removedStorageKey = content.storageKey;
 
     await this.contentLibraryRepository.remove(content);
+
+    await this.deleteStoredFile(removedStorageKey);
 
     await this.audit.recordSafe({
       module: AuditModule.EMONC,

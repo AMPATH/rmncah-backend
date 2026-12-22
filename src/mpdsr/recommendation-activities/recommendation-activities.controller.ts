@@ -1,3 +1,6 @@
+import { pipeline } from 'node:stream/promises';
+import type { Response } from 'express';
+
 import {
   ApiBearerAuth,
   ApiBody,
@@ -14,6 +17,7 @@ import {
   Param,
   ParseUUIDPipe,
   Post,
+  Res,
   UploadedFiles,
   UseGuards,
   UseInterceptors,
@@ -34,7 +38,6 @@ import { SubmitRecommendationCompletionDto } from './dto/submit-recommendation-c
 import { VerifyRecommendationCompletionDto } from './dto/verify-recommendation-completion.dto.js';
 import { RecommendationActivityResponseDto } from './dto/responses/recommendation-activity-response.dto.js';
 import { RecommendationCompletionSubmissionResponseDto } from './dto/responses/recommendation-completion-submission-response.dto.js';
-import { RecommendationCompletionEvidenceDownloadResponseDto } from './dto/responses/recommendation-completion-evidence-download-response.dto.js';
 import { RecommendationActivitiesService } from './recommendation-activities.service.js';
 
 @Controller('recommendations')
@@ -155,22 +158,69 @@ export class RecommendationActivitiesController {
     );
   }
 
-  @ApiOperation({ summary: 'Generate a temporary download URL for completion evidence' })
-  @ApiStandardSuccessResponse(RecommendationCompletionEvidenceDownloadResponseDto, {
-    description: 'A temporary, authorized evidence download URL was generated.',
-  })
-  @Get('completion-evidence/:evidenceId/download-url')
+  @ApiOperation({ summary: 'Download recommendation completion evidence' })
+  @Get('completion-evidence/:evidenceId/download')
   @RequirePermissions(SystemModule.MPDSR, 'mpdsr.recommendations.read')
-  createEvidenceDownloadUrl(
+  async downloadEvidence(
     @Param('evidenceId', new ParseUUIDPipe()) evidenceId: string,
     @CurrentUser() user: AuthenticatedUser,
     @Headers('x-organization-assignment-id') organizationAssignmentId: string,
-  ) {
-    return this.recommendationActivitiesService.createEvidenceDownloadUrl(
+    @Res() response: Response,
+  ): Promise<void> {
+    const file = await this.recommendationActivitiesService.downloadEvidence(
       evidenceId,
       user.id,
       organizationAssignmentId,
     );
+
+    const allowedContentTypes = new Set([
+      'application/pdf',
+      'image/jpeg',
+      'image/png',
+    ]);
+
+    const contentType = allowedContentTypes.has(file.contentType)
+      ? file.contentType
+      : 'application/octet-stream';
+
+    const safeFileName =
+      file.originalFilename.replace(/[\\/\r\n\x00-\x1f\x7f"]/g, '_') ||
+      'completion-evidence';
+
+    const encodedFileName = encodeURIComponent(safeFileName).replace(
+      /['()*]/g,
+      (character) =>
+        `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
+    );
+
+    response.setHeader('Content-Type', contentType);
+    response.setHeader(
+      'Content-Disposition',
+      `inline; filename="download"; filename*=UTF-8''${encodedFileName}`,
+    );
+    response.setHeader('X-Content-Type-Options', 'nosniff');
+    response.setHeader('Cache-Control', 'private, no-store');
+
+    if (
+      typeof file.contentLength === 'number' &&
+      Number.isSafeInteger(file.contentLength) &&
+      file.contentLength >= 0
+    ) {
+      response.setHeader('Content-Length', file.contentLength);
+    }
+
+    try {
+      await pipeline(file.body, response);
+    } catch (error) {
+      if (response.headersSent) {
+        response.destroy(
+          error instanceof Error ? error : new Error('Evidence download failed.'),
+        );
+        return;
+      }
+
+      throw error;
+    }
   }
 
   @ApiOperation({ summary: 'Verify or return a recommendation completion submission' })

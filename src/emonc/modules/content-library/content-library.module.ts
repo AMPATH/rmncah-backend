@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { FileStorageModule } from '../../../shared/file-storage/file-storage.module.js';
 import { TypeOrmModule } from '@nestjs/typeorm';
 
 import { ContentLibrary } from './entities/content-library.entity.js';
@@ -8,6 +9,7 @@ import { UserRoleAssignment } from '../../../shared/rbac/user-role-assignments/e
 
 @Module({
   imports: [
+    FileStorageModule,
     TypeOrmModule.forFeature([ContentLibrary,
        UserRoleAssignment,
 

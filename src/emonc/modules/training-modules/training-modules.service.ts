@@ -1,6 +1,6 @@
-
 import {
   Injectable,
+  Logger,
   NotFoundException,
   BadRequestException,
 } from '@nestjs/common';
@@ -21,9 +21,12 @@ import { TrainingModuleStatus } from './enum/training-module-status.enum.js';
 import { AuditService } from '../../../shared/audit/audit.service.js';
 import { AuditAction } from '../../../shared/audit/enums/audit-action.enum.js';
 import { AuditModule } from '../../../shared/audit/enums/audit-module.enum.js';
+import { FileStorageService } from '../../../shared/file-storage/file-storage.service.js';
 
 @Injectable()
 export class TrainingModulesService {
+  private readonly logger = new Logger(TrainingModulesService.name);
+
   constructor(
     @InjectRepository(TrainingModule)
     private readonly trainingModuleRepository: Repository<TrainingModule>,
@@ -35,6 +38,7 @@ export class TrainingModulesService {
     private readonly learningMaterialRepository: Repository<LearningMaterial>,
 
     private readonly audit: AuditService,
+    private readonly fileStorage: FileStorageService,
   ) {}
 
   // Create a training module.
@@ -191,31 +195,39 @@ export class TrainingModulesService {
 
     // A module must have at least one active section.
     const activeSections =
-      await this.moduleSectionRepository.count({
+      await this.moduleSectionRepository.find({
         where: {
           trainingModuleId: id,
           isActive: true,
         },
+        order: {
+          displayOrder: 'ASC',
+        },
       });
 
-    if (activeSections === 0) {
+    if (activeSections.length === 0) {
       throw new BadRequestException(
         'A training module must have at least one active section before publishing',
       );
     }
 
-    // A module must have at least one active module-level material.
-    const activeMaterial =
-      await this.learningMaterialRepository.findOne({
-        where: {
-          trainingModuleId: id,
-          isActive: true,
-        },
-      });
+    // Every active section must have its own complete PDF attachment.
+    const sectionsMissingPdf = activeSections.filter(
+      (section) =>
+        !section.storageKey ||
+        !section.fileName ||
+        section.mimeType !== 'application/pdf' ||
+        !section.fileSize ||
+        section.fileSize <= 0,
+    );
 
-    if (!activeMaterial) {
+    if (sectionsMissingPdf.length > 0) {
+      const sectionTitles = sectionsMissingPdf
+        .map((section) => section.title)
+        .join(', ');
+
       throw new BadRequestException(
-        'A training module must have an active learning material before publishing',
+        `Every active section must have its own valid PDF before publishing. Missing or invalid PDFs: ${sectionTitles}`,
       );
     }
 
@@ -302,7 +314,21 @@ export class TrainingModulesService {
 
     const removedStatus = trainingModule.status;
 
+    // Collect keys first: the cascade removes the rows that hold them.
+    const sections = await this.moduleSectionRepository.find({
+      where: { trainingModuleId: id },
+    });
+    const materials = await this.learningMaterialRepository.find({
+      where: { trainingModuleId: id },
+    });
+    const storageKeys = [...sections, ...materials]
+      .map((record) => record.storageKey)
+      .filter((key): key is string => Boolean(key));
+
     await this.trainingModuleRepository.remove(trainingModule);
+
+    // Delete files only after the database delete has succeeded.
+    await this.deleteStoredFiles(storageKeys);
 
     await this.audit.recordSafe({
       module: AuditModule.EMONC,
@@ -315,5 +341,19 @@ export class TrainingModulesService {
         status: removedStatus,
       },
     });
+  }
+
+  private async deleteStoredFiles(keys: string[]): Promise<void> {
+    for (const key of keys) {
+      try {
+        await this.fileStorage.delete(key);
+      } catch (error) {
+        this.logger.warn(
+          `Could not delete training module object ${key}: ${
+            error instanceof Error ? error.message : 'Unknown error'
+          }`,
+        );
+      }
+    }
   }
 }
