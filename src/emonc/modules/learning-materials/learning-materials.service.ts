@@ -13,7 +13,10 @@ import { Repository } from 'typeorm';
 import { randomUUID } from 'node:crypto';
 import { extname } from 'node:path';
 
-import { FileStorageService } from '../../../shared/file-storage/file-storage.service.js';
+import {
+  FileStorageService,
+  type DownloadObjectResult,
+} from '../../../shared/file-storage/file-storage.service.js';
 
 import { LearningMaterial } from './entities/learning-material.entity.js';
 import { TrainingModule } from '../training-modules/entities/training-module.entity.js';
@@ -154,11 +157,16 @@ export class LearningMaterialsService {
     return Boolean(assignment);
   }
 
-  // Securely generate a private SeaweedFS download URL.
+  // Authorize access and return a private object-storage stream.
   async download(
     id: string,
     userId: string,
-  ): Promise<string> {
+  ): Promise<
+    DownloadObjectResult & {
+      fileName: string;
+      mimeType: string | null;
+    }
+  > {
     const material = await this.findOne(id);
 
     if (!material.isActive) {
@@ -211,11 +219,15 @@ export class LearningMaterialsService {
       );
     }
 
-    return this.fileStorage.createDownloadUrl(
+    const download = await this.fileStorage.download(
       material.storageKey,
-      undefined,
-      material.fileName ?? undefined,
     );
+
+    return {
+      ...download,
+      fileName: material.fileName ?? 'learning-material',
+      mimeType: material.mimeType,
+    };
   }
 
   // Remove internal object-storage identifiers from API responses.
