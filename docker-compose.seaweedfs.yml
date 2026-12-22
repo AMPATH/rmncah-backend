@@ -1,6 +1,6 @@
 services:
   seaweedfs-master:
-    image: chrislusf/seaweedfs:latest
+    image: chrislusf/seaweedfs:4.59
     container_name: rmncah-seaweedfs-master
     command: >
       master
@@ -15,7 +15,7 @@ services:
       - seaweedfs
 
   seaweedfs-volume:
-    image: chrislusf/seaweedfs:latest
+    image: chrislusf/seaweedfs:4.59
     container_name: rmncah-seaweedfs-volume
     command: >
       volume
@@ -34,7 +34,7 @@ services:
       - seaweedfs
 
   seaweedfs-filer:
-    image: chrislusf/seaweedfs:latest
+    image: chrislusf/seaweedfs:4.59
     container_name: rmncah-seaweedfs-filer
     command: >
       filer
@@ -52,16 +52,16 @@ services:
       - seaweedfs
 
   seaweedfs-s3:
-    image: chrislusf/seaweedfs:latest
+    image: chrislusf/seaweedfs:4.59
     container_name: rmncah-seaweedfs-s3
     command: >
       s3
       -filer=seaweedfs-filer:8888
       -ip.bind=0.0.0.0
       -port=8333
-    environment:
-      AWS_ACCESS_KEY_ID: ${SEAWEEDFS_ACCESS_KEY}
-      AWS_SECRET_ACCESS_KEY: ${SEAWEEDFS_SECRET_KEY}
+      -config=/etc/seaweedfs/s3.json
+    volumes:
+      - ./secrets/s3.dev.json:/etc/seaweedfs/s3.json:ro
     ports:
       - "127.0.0.1:8333:8333"
     depends_on:
