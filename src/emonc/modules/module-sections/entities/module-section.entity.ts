@@ -32,6 +32,18 @@ export class ModuleSection {
   @Column({ type: 'boolean', default: true })
   isActive: boolean;
 
+  @Column({ type: 'varchar', length: 500, nullable: true })
+  storageKey: string | null;
+
+  @Column({ type: 'varchar', length: 255, nullable: true })
+  fileName: string | null;
+
+  @Column({ type: 'varchar', length: 100, nullable: true })
+  mimeType: string | null;
+
+  @Column({ type: 'int', nullable: true })
+  fileSize: number | null;
+
   @Column({ type: 'varchar', length: 36 })
   trainingModuleId: string;
 
