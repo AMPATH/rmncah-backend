@@ -19,7 +19,10 @@ import { randomUUID } from 'node:crypto';
 import { extname } from 'node:path';
 
 import { LearningMaterialType } from '../learning-materials/enums/learning-material-type.enum.js';
-import { FileStorageService } from '../../../shared/file-storage/file-storage.service.js';
+import {
+  FileStorageService,
+  type DownloadObjectResult,
+} from '../../../shared/file-storage/file-storage.service.js';
 
 import { AuditService } from '../../../shared/audit/audit.service.js';
 import { AuditAction } from '../../../shared/audit/enums/audit-action.enum.js';
@@ -72,11 +75,7 @@ export class ContentLibraryService {
     return {
       ...response,
       fileUrl: storageKey
-        ? await this.fileStorage.createDownloadUrl(
-            storageKey,
-            undefined,
-            content.fileName ?? undefined,
-          )
+        ? `/api/emonc/content-library/${content.id}/download`
         : content.fileUrl,
     };
   }
@@ -182,6 +181,31 @@ export class ContentLibraryService {
 
   async findOne(id: string) {
     return this.toResponse(await this.findEntity(id));
+  }
+
+  async downloadFile(
+    id: string,
+  ): Promise<
+    DownloadObjectResult & {
+      fileName: string;
+      mimeType: string | null;
+    }
+  > {
+    const content = await this.findEntity(id);
+
+    if (!content.isActive || !content.storageKey) {
+      throw new NotFoundException(
+        'The requested content library file was not found.',
+      );
+    }
+
+    const download = await this.fileStorage.download(content.storageKey);
+
+    return {
+      ...download,
+      fileName: content.fileName ?? 'content-library-file',
+      mimeType: content.mimeType,
+    };
   }
 
   async update(
