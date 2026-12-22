@@ -47,12 +47,6 @@ export const envValidationSchema = Joi.object({
 
   STORAGE_FORCE_PATH_STYLE: Joi.boolean().default(true),
 
-  STORAGE_PRESIGNED_URL_EXPIRES_IN: Joi.number()
-    .integer()
-    .min(60)
-    .max(604800)
-    .default(300),
-
   // Authentication security
   LOGIN_MAX_FAILED_ATTEMPTS: Joi.number().integer().min(1).default(5),
   LOGIN_ATTEMPT_WINDOW_MINUTES: Joi.number().integer().min(1).default(15),
