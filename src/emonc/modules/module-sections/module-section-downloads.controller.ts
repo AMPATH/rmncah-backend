@@ -11,6 +11,7 @@ import {
 } from '@nestjs/common';
 
 import type { Response } from 'express';
+import { pipeline } from 'node:stream/promises';
 
 import { ModuleSectionsService } from './module-sections.service.js';
 
@@ -51,12 +52,40 @@ export class ModuleSectionDownloadsController {
       );
     }
 
-    const downloadUrl = await this.moduleSectionsService.downloadPdf(
+    const file = await this.moduleSectionsService.downloadPdf(
       id,
       userId,
       progressId,
     );
 
-    response.redirect(downloadUrl);
+    const safeFileName = file.fileName
+      .replace(/[\r\n"]/g, '_')
+      .replace(/[\/\\]/g, '_')
+      .replace(/[\u0000-\u001f\u007f]/g, '_');
+
+    response.setHeader('Content-Type', 'application/pdf');
+    response.setHeader(
+      'Content-Disposition',
+      `attachment; filename="module-section.pdf"; filename*=UTF-8''${encodeURIComponent(safeFileName)}`,
+    );
+    response.setHeader('X-Content-Type-Options', 'nosniff');
+    response.setHeader('Cache-Control', 'private, no-store');
+
+    if (file.contentLength !== undefined) {
+      response.setHeader('Content-Length', file.contentLength);
+    }
+
+    try {
+      await pipeline(file.body, response);
+    } catch (error: unknown) {
+      if (response.headersSent) {
+        response.destroy(
+          error instanceof Error ? error : new Error('PDF stream failed'),
+        );
+        return;
+      }
+
+      throw error;
+    }
   }
 }
