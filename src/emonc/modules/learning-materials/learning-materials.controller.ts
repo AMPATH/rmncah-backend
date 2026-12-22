@@ -21,6 +21,7 @@ import { FileInterceptor } from '@nestjs/platform-express';
 
 import { memoryStorage } from 'multer';
 import type { Response } from 'express';
+import { pipeline } from 'node:stream/promises';
 
 import { LearningMaterialsService } from './learning-materials.service.js';
 
@@ -131,10 +132,61 @@ export class LearningMaterialsController {
       );
     }
 
-    const downloadUrl =
+    const file =
       await this.learningMaterialsService.download(id, userId);
 
-    response.redirect(downloadUrl);
+    const allowedDownloadMimeTypes = [
+      'application/pdf',
+      'application/vnd.ms-powerpoint',
+      'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      'application/wps-office.docx',
+    ];
+
+    const mimeType =
+      file.mimeType && allowedDownloadMimeTypes.includes(file.mimeType)
+        ? file.mimeType
+        : 'application/octet-stream';
+
+    const safeFileName =
+      file.fileName
+        .replace(/[\\/\r\n\x00-\x1f\x7f"]/g, '_')
+        .trim() || 'learning-material';
+
+    const encodedFileName = encodeURIComponent(safeFileName).replace(
+      /['()*]/g,
+      (character) =>
+        `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
+    );
+
+    response.setHeader('Content-Type', mimeType);
+    response.setHeader(
+      'Content-Disposition',
+      `attachment; filename="download"; filename*=UTF-8''${encodedFileName}`,
+    );
+    response.setHeader('X-Content-Type-Options', 'nosniff');
+    response.setHeader('Cache-Control', 'private, no-store');
+
+    if (
+      typeof file.contentLength === 'number' &&
+      Number.isSafeInteger(file.contentLength) &&
+      file.contentLength >= 0
+    ) {
+      response.setHeader('Content-Length', file.contentLength);
+    }
+
+    try {
+      await pipeline(file.body, response);
+    } catch (error) {
+      if (response.headersSent) {
+        response.destroy(
+          error instanceof Error ? error : new Error('File streaming failed'),
+        );
+        return;
+      }
+
+      throw error;
+    }
   }
 
   @Get(':id')
