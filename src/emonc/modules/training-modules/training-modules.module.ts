@@ -9,6 +9,7 @@ import { UserRoleAssignment } from '../../../shared/rbac/user-role-assignments/e
 import { RolesGuard } from '../../../shared/rbac/roles/guards/roles.guard.js';
 import { ModuleSection } from '../module-sections/entities/module-section.entity.js';
 import { LearningMaterial } from '../learning-materials/entities/learning-material.entity.js';
+import { FileStorageModule } from '../../../shared/file-storage/file-storage.module.js';
 
 @Module({
   imports: [
@@ -18,6 +19,7 @@ import { LearningMaterial } from '../learning-materials/entities/learning-materi
       UserRoleAssignment,
       LearningMaterial,
     ]),
+    FileStorageModule,
   ],
   controllers: [TrainingModulesController],
   providers: [
