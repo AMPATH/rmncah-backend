@@ -10,7 +10,10 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { randomUUID } from 'node:crypto';
-import { FileStorageService } from '../../../shared/file-storage/file-storage.service.js';
+import {
+  FileStorageService,
+  type DownloadObjectResult,
+} from '../../../shared/file-storage/file-storage.service.js';
 
 import { ModuleSection } from './entities/module-section.entity.js';
 import { TrainingModule } from '../training-modules/entities/training-module.entity.js';
@@ -329,7 +332,7 @@ export class ModuleSectionsService {
     id: string,
     userId: string,
     progressId?: string,
-  ): Promise<string> {
+  ): Promise<DownloadObjectResult & { fileName: string }> {
     if (!userId) {
       throw new BadRequestException('Authenticated user is required');
     }
@@ -403,11 +406,12 @@ export class ModuleSectionsService {
       );
     }
 
-    return this.fileStorage.createDownloadUrl(
-      section.storageKey,
-      undefined,
-      section.fileName ?? undefined,
-    );
+    const download = await this.fileStorage.download(section.storageKey);
+
+    return {
+      ...download,
+      fileName: section.fileName ?? 'module-section.pdf',
+    };
   }
 
   private toResponse(
