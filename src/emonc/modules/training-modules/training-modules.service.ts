@@ -1,6 +1,6 @@
-
 import {
   Injectable,
+  Logger,
   NotFoundException,
   BadRequestException,
 } from '@nestjs/common';
@@ -10,6 +10,7 @@ import { Repository } from 'typeorm';
 
 import { TrainingModule } from './entities/training-module.entity.js';
 import { ModuleSection } from '../module-sections/entities/module-section.entity.js';
+import { LearningMaterial } from '../learning-materials/entities/learning-material.entity.js';
 
 import { CreateTrainingModuleDto } from './dto/create-training-module.dto.js';
 import { UpdateTrainingModuleDto } from './dto/update-training-module.dto.js';
@@ -20,16 +21,24 @@ import { TrainingModuleStatus } from './enum/training-module-status.enum.js';
 import { AuditService } from '../../../shared/audit/audit.service.js';
 import { AuditAction } from '../../../shared/audit/enums/audit-action.enum.js';
 import { AuditModule } from '../../../shared/audit/enums/audit-module.enum.js';
+import { FileStorageService } from '../../../shared/file-storage/file-storage.service.js';
 
 @Injectable()
 export class TrainingModulesService {
+  private readonly logger = new Logger(TrainingModulesService.name);
+
   constructor(
     @InjectRepository(TrainingModule)
     private readonly trainingModuleRepository: Repository<TrainingModule>,
 
     @InjectRepository(ModuleSection)
     private readonly moduleSectionRepository: Repository<ModuleSection>,
+
+    @InjectRepository(LearningMaterial)
+    private readonly learningMaterialRepository: Repository<LearningMaterial>,
+
     private readonly audit: AuditService,
+    private readonly fileStorage: FileStorageService,
   ) {}
 
   // Create a training module.
@@ -305,7 +314,21 @@ export class TrainingModulesService {
 
     const removedStatus = trainingModule.status;
 
+    // Collect keys first: the cascade removes the rows that hold them.
+    const sections = await this.moduleSectionRepository.find({
+      where: { trainingModuleId: id },
+    });
+    const materials = await this.learningMaterialRepository.find({
+      where: { trainingModuleId: id },
+    });
+    const storageKeys = [...sections, ...materials]
+      .map((record) => record.storageKey)
+      .filter((key): key is string => Boolean(key));
+
     await this.trainingModuleRepository.remove(trainingModule);
+
+    // Delete files only after the database delete has succeeded.
+    await this.deleteStoredFiles(storageKeys);
 
     await this.audit.recordSafe({
       module: AuditModule.EMONC,
@@ -318,5 +341,19 @@ export class TrainingModulesService {
         status: removedStatus,
       },
     });
+  }
+
+  private async deleteStoredFiles(keys: string[]): Promise<void> {
+    for (const key of keys) {
+      try {
+        await this.fileStorage.delete(key);
+      } catch (error) {
+        this.logger.warn(
+          `Could not delete training module object ${key}: ${
+            error instanceof Error ? error.message : 'Unknown error'
+          }`,
+        );
+      }
+    }
   }
 }
