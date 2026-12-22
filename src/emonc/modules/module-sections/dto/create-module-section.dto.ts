@@ -2,6 +2,7 @@
 import {
   IsInt,
   IsNotEmpty,
+  IsObject,
   IsOptional,
   IsString,
   IsUUID,
@@ -25,4 +26,12 @@ export class CreateModuleSectionDto {
   @IsInt()
   @Min(1)
   displayOrder: number;
+  @IsOptional()
+@IsObject()
+content?: {
+  blocks: Array<{
+    type: string;
+    [key: string]: unknown;
+  }>;
+};
 }

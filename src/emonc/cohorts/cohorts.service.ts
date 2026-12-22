@@ -31,6 +31,7 @@ import {
 } from './enum/cohorts.enum.js';
 
 import { Progress } from '../progress/entities/progress.entity.js';
+import { ProgressService } from '../progress/progress.service.js';
 
 import { AccountStatus } from '../../shared/users/enum/users.enum.js';
 import { SystemModule } from '../../shared/rbac/enum/system-module.enum.js';
@@ -68,6 +69,8 @@ export class CohortsService {
     private readonly notificationsService: NotificationsService,
 
     private readonly audit: AuditService,
+
+    private readonly progressService: ProgressService,
   ) {}
 
   // CONFIRM THE COHORT BELONGS TO THE MENTOR
@@ -289,6 +292,37 @@ export class CohortsService {
     return saved;
   }
 
+  // SEND A COHORT-ADDED NOTIFICATION TO A MENTEE
+  private async notifyMenteeAddedToCohort(
+    mentee: User,
+    cohortId: string,
+    cohortName: string,
+    membershipId: string,
+  ): Promise<void> {
+    try {
+      await this.notificationsService.createNotification(
+        {
+          recipientId: mentee.id,
+          type: NotificationType.MENTEE_ADDED_TO_COHORT,
+          title: 'You have been added to a cohort',
+          message: `Hello ${mentee.firstName} ${mentee.lastName}, you have been added to the cohort "${cohortName}".`,
+          entityType: 'COHORT',
+          entityId: cohortId,
+          actionUrl: '/emonc/mentee/cohorts',
+        },
+        {
+          sendEmail: true,
+          dedupeKey: `cohort-mentee-added:${membershipId}`,
+        },
+      );
+    } catch (error) {
+      this.logger.error(
+        `Notification creation failed for mentee ${mentee.id} in cohort ${cohortId}`,
+        error instanceof Error ? error.stack : String(error),
+      );
+    }
+  }
+
   // UPDATE COHORT STATUS
   async updateStatus(
     id: string,
@@ -345,6 +379,46 @@ export class CohortsService {
       beforeValues: { status: previousStatus },
       afterValues: { status: saved.status },
     });
+
+    // Notify active mentees when a draft cohort becomes active.
+    // This happens only after the status update has been saved.
+    if (
+      previousStatus === CohortStatus.DRAFT &&
+      saved.status === CohortStatus.ACTIVE
+    ) {
+      try {
+        const memberships = await this.cohortMenteeRepository.find({
+          where: {
+            cohortId: saved.id,
+            status: CohortMembershipStatus.ACTIVE,
+          },
+          relations: {
+            mentee: true,
+          },
+        });
+
+        for (const membership of memberships) {
+          if (
+            membership.status !== CohortMembershipStatus.ACTIVE ||
+            !membership.mentee
+          ) {
+            continue;
+          }
+
+          await this.notifyMenteeAddedToCohort(
+            membership.mentee,
+            saved.id,
+            saved.name,
+            membership.id,
+          );
+        }
+      } catch (error) {
+        this.logger.error(
+          `Failed to retrieve mentees for activation notifications in cohort ${saved.id}`,
+          error instanceof Error ? error.stack : String(error),
+        );
+      }
+    }
 
     return saved;
   }
@@ -449,6 +523,22 @@ export class CohortsService {
 
       const saved = await manager.save(CohortMentee, membership);
 
+      // Initialize progress for all modules already assigned to this cohort.
+      // This is in the same transaction as membership creation.
+      const assignments = await manager
+        .getRepository(CohortModuleAssignment)
+        .find({
+          where: { cohortId: cohort.id },
+        });
+
+      for (const assignment of assignments) {
+        await this.progressService.initializeMenteeAssignmentProgress(
+          mentee.id,
+          assignment.id,
+          manager,
+        );
+      }
+
       await this.audit.record(
         {
           module: AuditModule.EMONC,
@@ -471,30 +561,18 @@ export class CohortsService {
         mentee,
         cohortName: cohort.name,
         cohortId: cohort.id,
+        cohortStatus: cohort.status,
       };
     });
 
-    // Notify after the membership transaction commits.
-    try {
-      await this.notificationsService.createNotification(
-        {
-          recipientId: result.mentee.id,
-          type: NotificationType.MENTEE_ADDED_TO_COHORT,
-          title: 'You have been added to a cohort',
-          message: `Hello ${result.mentee.firstName} ${result.mentee.lastName}, you have been added to the cohort "${result.cohortName}". Log in to the RMNCAH System to view your cohort.`,
-          entityType: 'COHORT',
-          entityId: result.cohortId,
-          actionUrl: '/emonc/cohorts',
-        },
-        {
-          sendEmail: true,
-          dedupeKey: `cohort-mentee-added:${result.saved.id}`,
-        },
-      );
-    } catch (error) {
-      this.logger.error(
-        `Notification creation failed for mentee ${result.mentee.id} in cohort ${result.cohortId}`,
-        error instanceof Error ? error.stack : String(error),
+    // Notify immediately only when the cohort is already active.
+    // Draft cohort mentees are notified when the cohort is activated.
+    if (result.cohortStatus === CohortStatus.ACTIVE) {
+      await this.notifyMenteeAddedToCohort(
+        result.mentee,
+        result.cohortId,
+        result.cohortName,
+        result.saved.id,
       );
     }
 
@@ -598,24 +676,47 @@ export class CohortsService {
     menteeId: string,
     actorUserId?: string | null,
   ): Promise<CohortMentee> {
-    const membership = await this.cohortMenteeRepository.findOne({
-      where: {
-        cohortId,
-        menteeId,
-        status: CohortMembershipStatus.PAUSED,
-      },
-    });
+    const saved = await this.dataSource.transaction(async (manager) => {
+      const membership = await manager.findOne(CohortMentee, {
+        where: {
+          cohortId,
+          menteeId,
+          status: CohortMembershipStatus.PAUSED,
+        },
+        lock: { mode: 'pessimistic_write' },
+      });
 
-    if (!membership) {
-      throw new NotFoundException(
-        'Paused mentee membership not found in this cohort',
+      if (!membership) {
+        throw new NotFoundException(
+          'Paused mentee membership not found in this cohort',
+        );
+      }
+
+      membership.status = CohortMembershipStatus.ACTIVE;
+      membership.resumedAt = new Date();
+
+      const resumedMembership = await manager.save(
+        CohortMentee,
+        membership,
       );
-    }
 
-    membership.status = CohortMembershipStatus.ACTIVE;
-    membership.resumedAt = new Date();
+      // Restore any missing progress rows without resetting existing progress.
+      const assignments = await manager
+        .getRepository(CohortModuleAssignment)
+        .find({
+          where: { cohortId },
+        });
 
-    const saved = await this.cohortMenteeRepository.save(membership);
+      for (const assignment of assignments) {
+        await this.progressService.initializeMenteeAssignmentProgress(
+          menteeId,
+          assignment.id,
+          manager,
+        );
+      }
+
+      return resumedMembership;
+    });
 
     await this.audit.recordSafe({
       module: AuditModule.EMONC,
@@ -841,6 +942,16 @@ export class CohortsService {
         );
       }
 
+      // Lock the mentee to serialize membership changes for this account.
+      const mentee = await manager.findOne(User, {
+        where: { id: request.menteeId },
+        lock: { mode: 'pessimistic_write' },
+      });
+
+      if (!mentee) {
+        throw new NotFoundException('Mentee not found');
+      }
+
       const current = await manager.findOne(Cohort, {
         where: { id: request.currentCohortId },
         relations: {
@@ -875,6 +986,12 @@ export class CohortsService {
       if (!dto.approvedCohortId) {
         throw new BadRequestException(
           'Select a destination cohort when approving a transfer',
+        );
+      }
+
+      if (mentee.status !== AccountStatus.ACTIVE) {
+        throw new BadRequestException(
+          'The mentee account is not active',
         );
       }
 
@@ -914,6 +1031,7 @@ export class CohortsService {
         );
       }
 
+      // Lock the mentee's current active membership.
       const oldMembership = await manager.findOne(CohortMentee, {
         where: {
           cohortId: current.id,
@@ -929,8 +1047,7 @@ export class CohortsService {
         );
       }
 
-      // Preserve the mentee's existing progress by moving its assignment
-      // links to matching module assignments in the destination cohort.
+      // Load assignments from both cohorts.
       const oldAssignments = await manager
         .getRepository(CohortModuleAssignment)
         .find({
@@ -954,6 +1071,7 @@ export class CohortsService {
         (assignment) => assignment.id,
       );
 
+      // Lock existing progress records before remapping their assignments.
       const menteeProgress =
         oldAssignmentIds.length > 0
           ? await manager.getRepository(Progress).find({
@@ -961,6 +1079,7 @@ export class CohortsService {
                 menteeId: request.menteeId,
                 assignmentId: In(oldAssignmentIds),
               },
+              lock: { mode: 'pessimistic_write' },
             })
           : [];
 
@@ -971,6 +1090,8 @@ export class CohortsService {
         ]),
       );
 
+      // Every module with an existing progress record must exist
+      // in the destination cohort.
       const missingModules = menteeProgress.filter((progress) => {
         const oldAssignment = oldAssignmentById.get(
           progress.assignmentId,
@@ -987,6 +1108,12 @@ export class CohortsService {
           'The destination cohort must have assignments for all modules the mentee has already started. Assign the same modules before approving the transfer.',
         );
       }
+
+      // Validate all destination conflicts before changing any progress.
+      const progressRemapping: Array<{
+        progress: Progress;
+        destinationAssignment: CohortModuleAssignment;
+      }> = [];
 
       for (const progress of menteeProgress) {
         const oldAssignment = oldAssignmentById.get(
@@ -1016,6 +1143,7 @@ export class CohortsService {
               menteeId: request.menteeId,
               assignmentId: destinationAssignment.id,
             },
+            lock: { mode: 'pessimistic_write' },
           });
 
         if (
@@ -1027,10 +1155,23 @@ export class CohortsService {
           );
         }
 
+        progressRemapping.push({
+          progress,
+          destinationAssignment,
+        });
+      }
+
+      // Remap existing progress only after all conflicts are validated.
+      // Child progress remains linked through progressId.
+      for (const {
+        progress,
+        destinationAssignment,
+      } of progressRemapping) {
         progress.assignmentId = destinationAssignment.id;
         await manager.save(Progress, progress);
       }
 
+      // Prevent duplicate active or paused membership in the destination.
       const duplicateMembership = await manager.findOne(CohortMentee, {
         where: {
           cohortId: destination.id,
@@ -1056,7 +1197,7 @@ export class CohortsService {
 
       await manager.save(CohortMentee, oldMembership);
 
-      // Create the new membership.
+      // Create the new active membership.
       const newMembership = manager.create(CohortMentee, {
         cohortId: destination.id,
         menteeId: request.menteeId,
@@ -1064,6 +1205,17 @@ export class CohortsService {
       });
 
       await manager.save(CohortMentee, newMembership);
+
+      // Initialize every destination assignment.
+      // Existing progress is preserved; only missing parent, section,
+      // and learning-material records are created.
+      for (const assignment of newAssignments) {
+        await this.progressService.initializeMenteeAssignmentProgress(
+          request.menteeId,
+          assignment.id,
+          manager,
+        );
+      }
 
       // Complete the transfer request.
       request.status = CohortTransferRequestStatus.APPROVED;

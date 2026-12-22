@@ -179,6 +179,7 @@ export class FeedbackChallengesReportService {
       .andWhere('role.scopeType = :scopeType', {
         scopeType: RoleScopeType.ROLE_ONLY,
       })
+      .andWhere('assignment.organizationAssignmentId IS NULL')
       .andWhere('role.isActive = :roleActive', {
         roleActive: true,
       })

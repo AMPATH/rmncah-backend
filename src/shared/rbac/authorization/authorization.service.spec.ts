@@ -1,3 +1,4 @@
+
 import { BadRequestException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
@@ -53,6 +54,17 @@ describe('AuthorizationService', () => {
     name: 'Update Platform Users',
     description: 'Allows a user to update platform users.',
     module: SystemModule.PLATFORM,
+    createdAt: new Date(),
+    updatedAt: new Date(),
+    rolePermissions: [],
+  };
+
+  const emoncProgramReportPermission: Permission = {
+    id: 'permission-emonc-program-report',
+    code: 'emonc.reports.read',
+    name: 'Read EMONC Programme Reports',
+    description: 'Allows reading EMONC programme reports.',
+    module: SystemModule.EMONC,
     createdAt: new Date(),
     updatedAt: new Date(),
     rolePermissions: [],
@@ -158,6 +170,56 @@ describe('AuthorizationService', () => {
       expect(queryBuilderMock.andWhere).toHaveBeenCalledWith(
         'assignment.organizationAssignmentId IS NULL',
       );
+    });
+
+    it('should return only role-only Program Lead report permissions without direct grants', async () => {
+      queryBuilderMock.getMany.mockResolvedValue([
+        emoncProgramReportPermission,
+      ]);
+
+      const result = await service.getUserPermissions(
+        'program-lead-1',
+        SystemModule.EMONC,
+      );
+
+      expect(result).toEqual([emoncProgramReportPermission]);
+
+      expect(queryBuilderMock.andWhere).toHaveBeenCalledWith(
+        'assignment.organizationAssignmentId IS NULL',
+      );
+
+      expect(queryBuilderMock.andWhere).toHaveBeenCalledWith(
+        'role.code = :scopeIndependentRole',
+        { scopeIndependentRole: 'PROGRAM_LEAD' },
+      );
+
+      expect(queryBuilderMock.andWhere).toHaveBeenCalledWith(
+        'role.scopeType = :scopeType',
+        { scopeType: 'ROLE_ONLY' },
+      );
+
+      expect(queryBuilderMock.andWhere).toHaveBeenCalledWith(
+        'permission.code IN (:...scopeIndependentPermissions)',
+        {
+          scopeIndependentPermissions: [
+            'emonc.reports.read',
+            'emonc.reports.export',
+          ],
+        },
+      );
+
+      expect(queryBuilderMock.andWhere).toHaveBeenCalledWith(
+        'assignedUser.status = :activeUserStatus',
+        { activeUserStatus: 'ACTIVE' },
+      );
+
+      expect(queryBuilderMock.andWhere).toHaveBeenCalledWith(
+        'assignedUser.deletedAt IS NULL',
+      );
+
+      expect(
+        userPermissionAssignmentRepositoryMock.createQueryBuilder,
+      ).not.toHaveBeenCalled();
     });
 
     it('should include direct grants in effective permissions for the selected scope', async () => {
