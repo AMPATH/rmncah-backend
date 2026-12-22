@@ -1,4 +1,3 @@
-
 import {
   BadRequestException,
   ForbiddenException,
@@ -11,7 +10,6 @@ import { InjectRepository } from '@nestjs/typeorm';
 import {
   DataSource,
   EntityManager,
-  In,
   IsNull,
   Repository,
 } from 'typeorm';
@@ -62,26 +60,190 @@ export class ProgressService {
   ) {}
 
   /**
-   * Initialize progress for all active mentees
-   * when a module is assigned to a cohort.
+   * Initialize progress for one active mentee and one cohort-module
+   * assignment.
    *
-   * Each mentee receives:
-   * - One Progress record per module assignment.
-   * - One SectionProgress record per active section.
-   * - One LearningMaterialProgress record per active module material.
+   * Transaction-aware and idempotent:
+   * - Creates the parent Progress record only if missing.
+   * - Creates missing SectionProgress records only.
+   * - Creates missing LearningMaterialProgress records only.
+   * - Preserves existing progress and assessment history.
+   */
+  async initializeMenteeAssignmentProgress(
+    menteeId: string,
+    assignmentId: string,
+    manager: EntityManager,
+  ): Promise<Progress> {
+    const assignmentRepository =
+      manager.getRepository(CohortModuleAssignment);
+    const membershipRepository =
+      manager.getRepository(CohortMentee);
+    const sectionRepository =
+      manager.getRepository(ModuleSection);
+    const materialRepository =
+      manager.getRepository(LearningMaterial);
+    const progressRepository =
+      manager.getRepository(Progress);
+    const sectionProgressRepository =
+      manager.getRepository(SectionProgress);
+    const materialProgressRepository =
+      manager.getRepository(LearningMaterialProgress);
+
+    const assignment = await assignmentRepository.findOne({
+      where: { id: assignmentId },
+    });
+
+    if (!assignment) {
+      throw new NotFoundException(
+        'Cohort module assignment not found.',
+      );
+    }
+
+    const membership = await membershipRepository.findOne({
+      where: {
+        cohortId: assignment.cohortId,
+        menteeId,
+        status: CohortMembershipStatus.ACTIVE,
+      },
+      relations: { mentee: true },
+    });
+
+    if (!membership) {
+      throw new BadRequestException(
+        'Mentee is not an active member of this cohort.',
+      );
+    }
+
+    if (
+      !membership.mentee ||
+      membership.mentee.status !== AccountStatus.ACTIVE ||
+      membership.mentee.deletedAt
+    ) {
+      throw new BadRequestException(
+        'Mentee account is not active.',
+      );
+    }
+
+    const sections = await sectionRepository.find({
+      where: {
+        trainingModuleId: assignment.trainingModuleId,
+        isActive: true,
+      },
+      order: { displayOrder: 'ASC' },
+    });
+
+    const materials = await materialRepository.find({
+      where: {
+        trainingModuleId: assignment.trainingModuleId,
+        isActive: true,
+      },
+    });
+
+    await progressRepository
+      .createQueryBuilder()
+      .insert()
+      .into(Progress)
+      .values({
+        menteeId,
+        assignmentId,
+        progressPercentage: 0,
+        status: ProgressStatus.NOT_STARTED,
+        startedAt: null,
+        completedAt: null,
+      })
+      .orIgnore()
+      .execute();
+
+    const progress = await progressRepository.findOne({
+      where: { menteeId, assignmentId },
+      lock: { mode: 'pessimistic_write' },
+    });
+
+    if (!progress) {
+      throw new Error(
+        `Unable to retrieve progress for mentee ${menteeId} and assignment ${assignmentId}.`,
+      );
+    }
+
+    const existingSectionProgress =
+      await sectionProgressRepository.find({
+        where: { progressId: progress.id },
+        lock: { mode: 'pessimistic_write' },
+      });
+
+    const existingSectionIds = new Set(
+      existingSectionProgress.map(
+        (record) => record.moduleSectionId,
+      ),
+    );
+
+    const missingSectionProgress = sections
+      .filter((section) => !existingSectionIds.has(section.id))
+      .map((section) =>
+        sectionProgressRepository.create({
+          progressId: progress.id,
+          moduleSectionId: section.id,
+          status: SectionProgressStatus.NOT_STARTED,
+          startedAt: null,
+          contentCompletedAt: null,
+          completedAt: null,
+        }),
+      );
+
+    if (missingSectionProgress.length > 0) {
+      await sectionProgressRepository.save(
+        missingSectionProgress,
+      );
+    }
+
+    const existingMaterialProgress =
+      await materialProgressRepository.find({
+        where: { progressId: progress.id },
+        lock: { mode: 'pessimistic_write' },
+      });
+
+    const existingMaterialIds = new Set(
+      existingMaterialProgress.map(
+        (record) => record.learningMaterialId,
+      ),
+    );
+
+    const missingMaterialProgress = materials
+      .filter((material) => !existingMaterialIds.has(material.id))
+      .map((material) =>
+        materialProgressRepository.create({
+          progressId: progress.id,
+          learningMaterialId: material.id,
+          watchedPercentage: 0,
+          durationSeconds: material.durationSeconds ?? null,
+          lastPositionSeconds: 0,
+          status: LearningMaterialProgressStatus.NOT_STARTED,
+          startedAt: null,
+          completedAt: null,
+        }),
+      );
+
+    if (missingMaterialProgress.length > 0) {
+      await materialProgressRepository.save(
+        missingMaterialProgress,
+      );
+    }
+
+    return progress;
+  }
+
+  /**
+   * Initialize progress for all active mentees when a module
+   * is assigned to a cohort.
    */
   async initializeAssignmentProgress(assignmentId: string) {
     return this.dataSource.transaction(async (manager) => {
       const assignmentRepository =
         manager.getRepository(CohortModuleAssignment);
-      const menteeRepository = manager.getRepository(CohortMentee);
-      const sectionRepository = manager.getRepository(ModuleSection);
-      const materialRepository = manager.getRepository(LearningMaterial);
-      const progressRepository = manager.getRepository(Progress);
-      const sectionProgressRepository =
-        manager.getRepository(SectionProgress);
-      const materialProgressRepository =
-        manager.getRepository(LearningMaterialProgress);
+      const menteeRepository =
+        manager.getRepository(CohortMentee);
+      const progressRepository =
+        manager.getRepository(Progress);
 
       const assignment = await assignmentRepository.findOne({
         where: { id: assignmentId },
@@ -108,87 +270,29 @@ export class ProgressService {
         .andWhere('mentee.deletedAt IS NULL')
         .getMany();
 
-      const sections = await sectionRepository.find({
-        where: {
-          trainingModuleId: assignment.trainingModuleId,
-          isActive: true,
-        },
-        order: {
-          displayOrder: 'ASC',
-        },
-      });
-
-      const materials = await materialRepository.find({
-        where: {
-          trainingModuleId: assignment.trainingModuleId,
-          isActive: true,
-        },
-        order: {
-          displayOrder: 'ASC',
-        },
-      });
-
       const initializedMenteeIds: string[] = [];
+      const existingMenteeIds: string[] = [];
 
       for (const membership of memberships) {
-        const menteeId = membership.menteeId;
+        const existingProgress =
+          await progressRepository.findOne({
+            where: {
+              menteeId: membership.menteeId,
+              assignmentId,
+            },
+          });
 
-        const existingProgress = await progressRepository.findOne({
-          where: {
-            menteeId,
-            assignmentId,
-          },
-        });
-
-        if (existingProgress) {
-          continue;
-        }
-
-        const progress = await progressRepository.save(
-          progressRepository.create({
-            menteeId,
-            assignmentId,
-            progressPercentage: 0,
-            status: ProgressStatus.NOT_STARTED,
-            startedAt: null,
-            completedAt: null,
-          }),
+        await this.initializeMenteeAssignmentProgress(
+          membership.menteeId,
+          assignmentId,
+          manager,
         );
 
-        if (sections.length > 0) {
-          await sectionProgressRepository.save(
-            sections.map((section) =>
-              sectionProgressRepository.create({
-                progressId: progress.id,
-                moduleSectionId: section.id,
-                status: SectionProgressStatus.NOT_STARTED,
-                startedAt: null,
-                completedAt: null,
-              }),
-            ),
-          );
+        if (existingProgress) {
+          existingMenteeIds.push(membership.menteeId);
+        } else {
+          initializedMenteeIds.push(membership.menteeId);
         }
-
-        if (materials.length > 0) {
-          const materialProgressRecords = materials.map((material) =>
-            materialProgressRepository.create({
-              progressId: progress.id,
-              learningMaterialId: material.id,
-              watchedPercentage: 0,
-              durationSeconds: material.durationSeconds ?? null,
-              lastPositionSeconds: 0,
-              status: LearningMaterialProgressStatus.NOT_STARTED,
-              startedAt: null,
-              completedAt: null,
-            }),
-          );
-
-          await materialProgressRepository.save(
-            materialProgressRecords,
-          );
-        }
-
-        initializedMenteeIds.push(menteeId);
       }
 
       return {
@@ -196,17 +300,18 @@ export class ProgressService {
         assignmentId,
         totalActiveMentees: memberships.length,
         initializedCount: initializedMenteeIds.length,
-        skippedCount:
-          memberships.length - initializedMenteeIds.length,
+        skippedCount: existingMenteeIds.length,
         initializedMenteeIds,
       };
     });
   }
 
   /**
-   * Ensure a mentee can access a section under sequential learning rules.
-   * The first active section is unlocked; each later section unlocks only
-   * after every preceding active section has been completed.
+   * Enforce sequential section unlocking.
+   *
+   * The first active section is unlocked automatically.
+   * Every subsequent section requires all preceding active
+   * sections to be completed.
    */
   async assertSectionUnlocked(
     menteeId: string,
@@ -301,6 +406,7 @@ export class ProgressService {
 
     for (let index = 0; index < sections.length; index += 1) {
       const section = sections[index];
+
       const isUnlocked =
         index === 0 || previousSectionsCompleted;
 
@@ -331,11 +437,8 @@ export class ProgressService {
   }
 
   /**
-   * A section quiz becomes available only after its section is unlocked
-   * and all active required learning materials in the assigned module
-   * are complete.
-   *
-   * Learning materials are module-level, not section-level.
+   * A section quiz is available only after the mentee
+   * has completed that section's written content.
    */
   async assertSectionQuizAvailable(
     menteeId: string,
@@ -348,6 +451,35 @@ export class ProgressService {
       moduleSectionId,
     );
 
+    const sectionProgress =
+      await this.dataSource
+        .getRepository(SectionProgress)
+        .findOne({
+          where: { progressId, moduleSectionId },
+        });
+
+    if (!sectionProgress) {
+      throw new NotFoundException(
+        'Section progress record not found.',
+      );
+    }
+
+    if (!sectionProgress.contentCompletedAt) {
+      throw new ForbiddenException(
+        'Complete the section content before attempting its quiz.',
+      );
+    }
+  }
+
+  /**
+   * A final examination is available only after
+   * all active sections in the assigned module
+   * have been completed.
+   */
+  async assertExamAvailable(
+    menteeId: string,
+    progressId: string,
+  ): Promise<void> {
     const progress = await this.progressRepository.findOne({
       where: {
         id: progressId,
@@ -364,72 +496,7 @@ export class ProgressService {
       );
     }
 
-    const requiredMaterials = await this.dataSource
-      .getRepository(LearningMaterial)
-      .find({
-        where: {
-          trainingModuleId: progress.assignment.trainingModuleId,
-          isActive: true,
-          isRequired: true,
-        },
-      });
-
-    if (requiredMaterials.length === 0) {
-      return;
-    }
-
-    const materialProgressRecords = await this.dataSource
-      .getRepository(LearningMaterialProgress)
-      .find({
-        where: {
-          progressId: progress.id,
-          learningMaterialId: In(
-            requiredMaterials.map((material) => material.id),
-          ),
-        },
-      });
-
-    const completedMaterialIds = new Set(
-      materialProgressRecords
-        .filter(
-          (record) =>
-            record.status ===
-            LearningMaterialProgressStatus.COMPLETED,
-        )
-        .map((record) => record.learningMaterialId),
-    );
-
-    const allRequiredMaterialsCompleted =
-      requiredMaterials.every((material) =>
-        completedMaterialIds.has(material.id),
-      );
-
-    if (!allRequiredMaterialsCompleted) {
-      throw new ForbiddenException(
-        'Complete all required learning materials before attempting this section quiz.',
-      );
-    }
-  }
-
-  /**
-   * The final exam is available only after every active section is complete.
-   */
-  async assertFinalExamAvailable(
-    menteeId: string,
-    progressId: string,
-  ): Promise<void> {
-    const progress = await this.progressRepository.findOne({
-      where: { id: progressId, menteeId },
-      relations: { assignment: true },
-    });
-
-    if (!progress) {
-      throw new NotFoundException(
-        'Mentee progress record not found.',
-      );
-    }
-
-    const activeMembership = await this.dataSource
+    const membership = await this.dataSource
       .getRepository(CohortMentee)
       .findOne({
         where: {
@@ -439,7 +506,7 @@ export class ProgressService {
         },
       });
 
-    if (!activeMembership) {
+    if (!membership) {
       throw new ForbiddenException(
         'You do not have an active membership for this cohort learning assignment.',
       );
@@ -449,49 +516,164 @@ export class ProgressService {
       .getRepository(ModuleSection)
       .find({
         where: {
-          trainingModuleId: progress.assignment.trainingModuleId,
+          trainingModuleId:
+            progress.assignment.trainingModuleId,
           isActive: true,
         },
+        order: {
+          displayOrder: 'ASC',
+        },
       });
+
+    if (sections.length === 0) {
+      throw new ForbiddenException(
+        'The final examination is unavailable because the module has no active sections.',
+      );
+    }
 
     const sectionProgressRecords = await this.dataSource
       .getRepository(SectionProgress)
       .find({
-        where: { progressId },
+        where: {
+          progressId: progress.id,
+        },
       });
 
-    const sectionProgressBySectionId = new Map<
-      string,
-      SectionProgress
-    >(
+    const sectionProgressMap = new Map(
       sectionProgressRecords.map((record) => [
         record.moduleSectionId,
         record,
       ]),
     );
 
-    const allSectionsCompleted = sections.every(
-      (section) =>
-        sectionProgressBySectionId.get(section.id)?.status ===
-        SectionProgressStatus.COMPLETED,
-    );
+    const incompleteSection = sections.find((section) => {
+      const sectionProgress = sectionProgressMap.get(section.id);
 
-    if (!allSectionsCompleted) {
+      return (
+        !sectionProgress ||
+        sectionProgress.status !==
+          SectionProgressStatus.COMPLETED
+      );
+    });
+
+    if (incompleteSection) {
       throw new ForbiddenException(
-        'Complete all training module sections before attempting the final exam.',
+        'Complete all module sections before attempting the final examination.',
       );
     }
+  }
+
+  /**
+   * Record completion of a section's written content.
+   *
+   * No published quiz: section completes automatically.
+   * Published quiz exists: mentee must pass it.
+   */
+  async completeSectionContent(
+    menteeId: string,
+    progressId: string,
+    moduleSectionId: string,
+  ) {
+    return this.dataSource.transaction(async (manager) => {
+      const progressRepository = manager.getRepository(Progress);
+      const sectionRepository = manager.getRepository(ModuleSection);
+      const sectionProgressRepository =
+        manager.getRepository(SectionProgress);
+
+      const progress = await progressRepository.findOne({
+        where: { id: progressId, menteeId },
+      });
+
+      if (!progress) {
+        throw new NotFoundException(
+          'Mentee progress record not found.',
+        );
+      }
+
+      await this.assertSectionUnlocked(
+        menteeId,
+        progressId,
+        moduleSectionId,
+        manager,
+      );
+
+      const section = await sectionRepository.findOne({
+        where: {
+          id: moduleSectionId,
+          isActive: true,
+        },
+      });
+
+      if (!section) {
+        throw new NotFoundException(
+          'Active module section not found.',
+        );
+      }
+
+      const hasTeachingContent =
+        Array.isArray(section.content?.blocks) &&
+        section.content.blocks.length > 0;
+
+      if (!hasTeachingContent) {
+        throw new BadRequestException(
+          'This section does not have teaching content configured.',
+        );
+      }
+
+      const sectionProgress =
+        await sectionProgressRepository.findOne({
+          where: { progressId, moduleSectionId },
+        });
+
+      if (!sectionProgress) {
+        throw new NotFoundException(
+          'Section progress record not found.',
+        );
+      }
+
+      // Preserve the original completion timestamp on retries.
+      if (!sectionProgress.contentCompletedAt) {
+        sectionProgress.contentCompletedAt = new Date();
+      }
+
+      if (!sectionProgress.startedAt) {
+        sectionProgress.startedAt =
+          sectionProgress.contentCompletedAt;
+      }
+
+      await sectionProgressRepository.save(sectionProgress);
+
+      const updatedSectionProgress =
+        await this.evaluateSectionCompletion(
+          manager,
+          progress,
+          sectionProgress,
+        );
+
+      const updatedProgress =
+        await this.recalculateOverallProgress(
+          manager,
+          progress,
+        );
+
+      return {
+        message: 'Section content completion recorded.',
+        sectionProgress: updatedSectionProgress,
+        overallProgress: updatedProgress,
+      };
+    });
   }
 
   /**
    * Update a mentee's learning-material progress.
    *
    * VIDEO:
-   * Completion is automatic at 90% watched.
+   * Automatically completes at 90% watched.
    *
    * EBOOK / SLIDES:
-   * The mentee explicitly marks the material complete.
-   * watchedPercentage remains 0.
+   * Mentee explicitly marks the material complete.
+   *
+   * Module-level materials do not determine section completion.
    */
   async updateMaterialProgress(
     menteeId: string,
@@ -512,10 +694,7 @@ export class ProgressService {
         manager.getRepository(CohortMentee);
 
       const progress = await progressRepository.findOne({
-        where: {
-          id: progressId,
-          menteeId,
-        },
+        where: { id: progressId, menteeId },
       });
 
       if (!progress) {
@@ -525,9 +704,7 @@ export class ProgressService {
       }
 
       const assignment = await assignmentRepository.findOne({
-        where: {
-          id: progress.assignmentId,
-        },
+        where: { id: progress.assignmentId },
       });
 
       if (!assignment) {
@@ -729,8 +906,6 @@ export class ProgressService {
             },
             afterValues: {
               status: materialProgress.status,
-              watchedPercentage:
-                materialProgress.watchedPercentage,
             },
             metadata: {
               progressId: progress.id,
@@ -742,31 +917,6 @@ export class ProgressService {
         );
       }
 
-      // Only reevaluate active sections.
-      const activeSectionProgressRecords = await manager
-        .getRepository(SectionProgress)
-        .createQueryBuilder('sectionProgress')
-        .innerJoin(
-          ModuleSection,
-          'section',
-          'section.id = sectionProgress.moduleSectionId',
-        )
-        .where('sectionProgress.progressId = :progressId', {
-          progressId: progress.id,
-        })
-        .andWhere('section.isActive = :isActive', {
-          isActive: true,
-        })
-        .getMany();
-
-      for (const sectionProgress of activeSectionProgressRecords) {
-        await this.evaluateSectionCompletion(
-          manager,
-          progress,
-          sectionProgress,
-        );
-      }
-
       await this.recalculateOverallProgress(manager, progress);
 
       return {
@@ -775,24 +925,25 @@ export class ProgressService {
         sectionProgress: await manager
           .getRepository(SectionProgress)
           .find({
-            where: {
-              progressId: progress.id,
-            },
+            where: { progressId: progress.id },
           }),
         overallProgress: await progressRepository.findOne({
-          where: {
-            id: progress.id,
-          },
+          where: { id: progress.id },
         }),
       };
     });
   }
 
   /**
-   * Evaluate whether a section is complete.
+   * Evaluate section completion.
    *
-   * All active required module materials must be completed.
-   * A published section quiz must also be passed.
+   * Requirements:
+   * - Section must have teaching content.
+   * - Written content must be completed.
+   * - A published section quiz must be passed if configured.
+   *
+   * Module-level materials and the general module video
+   * do not block section completion.
    */
   private async evaluateSectionCompletion(
     manager: EntityManager,
@@ -800,10 +951,6 @@ export class ProgressService {
     sectionProgress: SectionProgress,
   ) {
     const sectionRepository = manager.getRepository(ModuleSection);
-    const materialRepository =
-      manager.getRepository(LearningMaterial);
-    const materialProgressRepository =
-      manager.getRepository(LearningMaterialProgress);
     const assessmentRepository =
       manager.getRepository(ModuleAssessment);
     const attemptRepository =
@@ -820,40 +967,9 @@ export class ProgressService {
       return sectionProgress;
     }
 
-    const requiredMaterials = await materialRepository.find({
-      where: {
-        trainingModuleId: section.trainingModuleId,
-        isActive: true,
-        isRequired: true,
-      },
-    });
-
-    const materialProgressRecords =
-      requiredMaterials.length > 0
-        ? await materialProgressRepository.find({
-            where: {
-              progressId: progress.id,
-              learningMaterialId: In(
-                requiredMaterials.map((material) => material.id),
-              ),
-            },
-          })
-        : [];
-
-    const completedMaterialIds = new Set(
-      materialProgressRecords
-        .filter(
-          (record) =>
-            record.status ===
-            LearningMaterialProgressStatus.COMPLETED,
-        )
-        .map((record) => record.learningMaterialId),
-    );
-
-    const allRequiredMaterialsCompleted =
-      requiredMaterials.every((material) =>
-        completedMaterialIds.has(material.id),
-      );
+    const hasTeachingContent =
+      Array.isArray(section.content?.blocks) &&
+      section.content.blocks.length > 0;
 
     const sectionQuiz = await assessmentRepository.findOne({
       where: {
@@ -882,7 +998,9 @@ export class ProgressService {
     const previousSectionStatus = sectionProgress.status;
 
     const isComplete =
-      allRequiredMaterialsCompleted && quizPassed;
+      hasTeachingContent &&
+      !!sectionProgress.contentCompletedAt &&
+      quizPassed;
 
     if (isComplete) {
       sectionProgress.status =
@@ -891,14 +1009,24 @@ export class ProgressService {
       sectionProgress.completedAt =
         sectionProgress.completedAt ?? new Date();
     } else {
+      // Preserve existing activity status when content has not
+      // yet been marked complete.
       sectionProgress.status =
-        SectionProgressStatus.IN_PROGRESS;
+        sectionProgress.contentCompletedAt
+          ? SectionProgressStatus.IN_PROGRESS
+          : sectionProgress.startedAt
+            ? SectionProgressStatus.IN_PROGRESS
+            : SectionProgressStatus.NOT_STARTED;
 
       sectionProgress.completedAt = null;
     }
 
-    if (!sectionProgress.startedAt) {
-      sectionProgress.startedAt = new Date();
+    if (
+      sectionProgress.contentCompletedAt &&
+      !sectionProgress.startedAt
+    ) {
+      sectionProgress.startedAt =
+        sectionProgress.contentCompletedAt;
     }
 
     const savedSectionProgress = await manager
@@ -942,7 +1070,8 @@ export class ProgressService {
    * Recalculate overall module progress.
    *
    * Percentage is based on completed active sections.
-   * Module completion requires a passed published final exam.
+   * Module completion requires all active sections and
+   * a passed published final exam.
    */
   private async recalculateOverallProgress(
     manager: EntityManager,
@@ -961,15 +1090,12 @@ export class ProgressService {
     const progressRepository = manager.getRepository(Progress);
 
     const previousProgressStatus = progress.status;
-
     const previousProgressPercentage = Number(
       progress.progressPercentage,
     );
 
     const assignment = await assignmentRepository.findOne({
-      where: {
-        id: progress.assignmentId,
-      },
+      where: { id: progress.assignmentId },
     });
 
     if (!assignment) {
@@ -987,9 +1113,7 @@ export class ProgressService {
 
     const sectionProgressRecords =
       await sectionProgressRepository.find({
-        where: {
-          progressId: progress.id,
-        },
+        where: { progressId: progress.id },
       });
 
     const sectionProgressMap = new Map<
@@ -1012,6 +1136,7 @@ export class ProgressService {
             moduleSectionId: section.id,
             status: SectionProgressStatus.NOT_STARTED,
             startedAt: null,
+            contentCompletedAt: null,
             completedAt: null,
           }),
         );
@@ -1026,9 +1151,7 @@ export class ProgressService {
 
     const refreshedSectionProgress =
       await sectionProgressRepository.find({
-        where: {
-          progressId: progress.id,
-        },
+        where: { progressId: progress.id },
       });
 
     const completedSectionIds = new Set(
@@ -1113,8 +1236,7 @@ export class ProgressService {
           },
           afterValues: {
             status: savedProgress.status,
-            progressPercentage:
-              savedProgress.progressPercentage,
+            progressPercentage: savedProgress.progressPercentage,
           },
           metadata: {
             assignmentId: savedProgress.assignmentId,
@@ -1161,9 +1283,7 @@ export class ProgressService {
     }
 
     const progress = await progressRepository.findOne({
-      where: {
-        id: progressId,
-      },
+      where: { id: progressId },
     });
 
     if (!progress) {
@@ -1173,9 +1293,7 @@ export class ProgressService {
     }
 
     const assignment = await assignmentRepository.findOne({
-      where: {
-        id: progress.assignmentId,
-      },
+      where: { id: progress.assignmentId },
     });
 
     if (!assignment) {
@@ -1245,9 +1363,7 @@ export class ProgressService {
     await this.recalculateOverallProgress(manager, progress);
 
     return progressRepository.findOne({
-      where: {
-        id: progress.id,
-      },
+      where: { id: progress.id },
     });
   }
 
@@ -1257,12 +1373,8 @@ export class ProgressService {
   async findMenteeProgress(menteeId: string) {
     return this.progressRepository.find({
       where: { menteeId },
-      relations: {
-        assignment: true,
-      },
-      order: {
-        createdAt: 'DESC',
-      },
+      relations: { assignment: true },
+      order: { createdAt: 'DESC' },
     });
   }
 
@@ -1422,10 +1534,7 @@ export class ProgressService {
     assignmentId: string,
   ) {
     const progress = await this.progressRepository.findOne({
-      where: {
-        menteeId,
-        assignmentId,
-      },
+      where: { menteeId, assignmentId },
       relations: {
         mentee: true,
         assignment: true,

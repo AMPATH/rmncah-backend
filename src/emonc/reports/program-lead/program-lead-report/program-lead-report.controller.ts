@@ -1,3 +1,4 @@
+
 import {
   Controller,
   Get,
@@ -9,7 +10,7 @@ import type { Response } from 'express';
 import { CurrentUser } from '../../../../auth/decorators/current-user.decorator.js';
 import { JwtAuthGuard } from '../../../../auth/guards/jwt-auth.guard.js';
 
-import { RequirePermissions } from '../../../../shared/rbac/authorization/decorators/permissions.decorator.js';
+import { RequireProgramLeadReportPermissions } from '../../../../shared/rbac/authorization/decorators/permissions.decorator.js';
 import { PermissionsGuard } from '../../../../shared/rbac/authorization/guards/permissions.guard.js';
 import { SystemModule } from '../../../../shared/rbac/enum/system-module.enum.js';
 
@@ -31,7 +32,10 @@ export class ProgramLeadReportController {
   ) {}
 
   @Get('dashboard')
-  @RequirePermissions(SystemModule.EMONC, 'emonc.reports.read')
+  @RequireProgramLeadReportPermissions(
+    SystemModule.EMONC,
+    'emonc.reports.read',
+  )
   getProgramDashboard(
     @CurrentUser() user: AuthenticatedUser,
   ) {
@@ -39,7 +43,10 @@ export class ProgramLeadReportController {
   }
 
   @Get('counties')
-  @RequirePermissions(SystemModule.EMONC, 'emonc.reports.read')
+  @RequireProgramLeadReportPermissions(
+    SystemModule.EMONC,
+    'emonc.reports.read',
+  )
   getCountyPerformance(
     @CurrentUser() user: AuthenticatedUser,
   ) {
@@ -47,7 +54,10 @@ export class ProgramLeadReportController {
   }
 
   @Get('facilities')
-  @RequirePermissions(SystemModule.EMONC, 'emonc.reports.read')
+  @RequireProgramLeadReportPermissions(
+    SystemModule.EMONC,
+    'emonc.reports.read',
+  )
   getFacilityPerformance(
     @CurrentUser() user: AuthenticatedUser,
   ) {
@@ -55,7 +65,10 @@ export class ProgramLeadReportController {
   }
 
   @Get('mentors')
-  @RequirePermissions(SystemModule.EMONC, 'emonc.reports.read')
+  @RequireProgramLeadReportPermissions(
+    SystemModule.EMONC,
+    'emonc.reports.read',
+  )
   getMentorPerformance(
     @CurrentUser() user: AuthenticatedUser,
   ) {
@@ -63,7 +76,10 @@ export class ProgramLeadReportController {
   }
 
   @Get('mentees')
-  @RequirePermissions(SystemModule.EMONC, 'emonc.reports.read')
+  @RequireProgramLeadReportPermissions(
+    SystemModule.EMONC,
+    'emonc.reports.read',
+  )
   getMenteePerformance(
     @CurrentUser() user: AuthenticatedUser,
   ) {
@@ -71,7 +87,10 @@ export class ProgramLeadReportController {
   }
 
   @Get('modules')
-  @RequirePermissions(SystemModule.EMONC, 'emonc.reports.read')
+  @RequireProgramLeadReportPermissions(
+    SystemModule.EMONC,
+    'emonc.reports.read',
+  )
   getModulePerformance(
     @CurrentUser() user: AuthenticatedUser,
   ) {
@@ -82,7 +101,10 @@ export class ProgramLeadReportController {
    * Export the complete Program Lead report as PDF.
    */
   @Get('pdf')
-  @RequirePermissions(SystemModule.EMONC, 'emonc.reports.export')
+  @RequireProgramLeadReportPermissions(
+    SystemModule.EMONC,
+    'emonc.reports.export',
+  )
   async exportProgramReportPdf(
     @CurrentUser() user: AuthenticatedUser,
     @Res() response: Response,
@@ -113,7 +135,10 @@ export class ProgramLeadReportController {
    * Export the complete Program Lead report as Excel.
    */
   @Get('export')
-  @RequirePermissions(SystemModule.EMONC, 'emonc.reports.export')
+  @RequireProgramLeadReportPermissions(
+    SystemModule.EMONC,
+    'emonc.reports.export',
+  )
   async exportProgramReports(
     @CurrentUser() user: AuthenticatedUser,
     @Res() response: Response,

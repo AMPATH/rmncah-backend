@@ -46,6 +46,16 @@ export class ModuleSection {
 
   @Column({ type: 'varchar', length: 36 })
   trainingModuleId: string;
+  @Column({
+  type: 'json',
+  nullable: true,
+})
+content: {
+  blocks: Array<{
+    type: string;
+    [key: string]: unknown;
+  }>;
+} | null;
 
   @ManyToOne(
     () => TrainingModule,

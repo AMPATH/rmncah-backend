@@ -546,6 +546,8 @@ export class AssessmentsService {
       );
     }
 
+    // A section quiz is available only after its section's
+    // written content has been completed and the section is unlocked.
     if (assessment.type === AssessmentType.SECTION_QUIZ) {
       if (!assessment.moduleSectionId) {
         throw new BadRequestException(
@@ -558,8 +560,12 @@ export class AssessmentsService {
         progress.id,
         assessment.moduleSectionId,
       );
-    } else if (assessment.type === AssessmentType.FINAL_EXAM) {
-      await this.progressService.assertFinalExamAvailable(
+    }
+
+    // The final examination is available only after all active
+    // sections in the assigned module have been completed.
+    if (assessment.type === AssessmentType.FINAL_EXAM) {
+      await this.progressService.assertExamAvailable(
         menteeId,
         progress.id,
       );

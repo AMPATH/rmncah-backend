@@ -111,6 +111,7 @@ export class AuthorizationService {
     } else if (scopeIndependentEmoncReports) {
       query
         .innerJoin('assignment.user', 'assignedUser')
+        .andWhere('assignment.organizationAssignmentId IS NULL')
         .andWhere('role.code = :scopeIndependentRole', {
           scopeIndependentRole: SCOPE_INDEPENDENT_EMONC_ROLE,
         })

@@ -24,8 +24,8 @@ export class PdfExportService {
       this.writeLine(doc, 'Completed modules', summary.completedModules);
       this.writeLine(doc, 'In-progress modules', summary.inProgressModules);
       this.writeLine(doc, 'Not-started modules', summary.notStartedModules);
-      this.writeLine(doc, 'Average progress', this.formatPercentage(summary.averageProgress));
-      this.writeLine(doc, 'Total assessment attempts', summary.totalAttempts);
+      this.writeLine(doc, 'Average progress', this.formatPercentage(summary.averageProgressPercentage));
+      this.writeLine(doc, 'Total assessment attempts', summary.totalAssessmentAttempts);
       this.writeLine(doc, 'Passed attempts', summary.passedAttempts);
       this.writeLine(doc, 'Failed attempts', summary.failedAttempts);
 
