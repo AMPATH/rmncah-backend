@@ -1,17 +1,21 @@
-
-import { copyFile, mkdir, readFile, stat } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { Module } from '@nestjs/common';
+import { NestFactory } from '@nestjs/core';
+import { ConfigModule } from '@nestjs/config';
+import { envValidationSchema } from '../../config/env.validation.js';
 import type { EntityManager } from 'typeorm';
 
 import dataSource from '../data-source.js';
 
+import { FileStorageModule } from '../../shared/file-storage/file-storage.module.js';
+import { FileStorageService } from '../../shared/file-storage/file-storage.service.js';
+
 import { TrainingModule } from '../../emonc/modules/training-modules/entities/training-module.entity.js';
 import { ModuleSection } from '../../emonc/modules/module-sections/entities/module-section.entity.js';
-import { LearningMaterial } from '../../emonc/modules/learning-materials/entities/learning-material.entity.js';
-
 import { TrainingModuleStatus } from '../../emonc/modules/training-modules/enum/training-module-status.enum.js';
-import { LearningMaterialType } from '../../emonc/modules/learning-materials/enums/learning-material-type.enum.js';
 
 const ROOT = process.cwd();
 
@@ -23,11 +27,6 @@ const PDF_DIRECTORY = join(
 const EXTRACTED_TEXT_FILE = join(
   ROOT,
   'src/database/seeds/data/emonc-modules/pdf-extracted-text.txt',
-);
-
-const UPLOAD_DIRECTORY = join(
-  ROOT,
-  'uploads/learning-materials',
 );
 
 const MAX_FILE_SIZE = 5 * 1024 * 1024;
@@ -53,6 +52,18 @@ interface PdfSource {
   title: string;
   modulePrefix: string;
 }
+
+@Module({
+  imports: [
+    ConfigModule.forRoot({
+      isGlobal: true,
+      envFilePath: '.env',
+      validationSchema: envValidationSchema,
+    }),
+    FileStorageModule,
+  ],
+})
+class CurriculumSeedModule {}
 
 function extractPageOneTitle(block: string, fileName: string): string {
   const pageMatch = block.match(
@@ -103,13 +114,40 @@ function extractPageOneTitle(block: string, fileName: string): string {
   return titleLines.join(' ').replace(/\s+/g, ' ').trim();
 }
 
-/**
- * Explicit corrections for headings that were truncated or
- * incorrectly extracted from the original PDF text.
- *
- * All other section titles remain sourced from the extracted PDFs.
- */
 const SECTION_TITLE_OVERRIDES: Record<string, string> = {
+  '01-introduction-mentorship-communication-rmc-s07.pdf':
+    'Effective Communication in Obstetric and Newborn Emergencies',
+
+  '02-antepartum-haemorrhage-s04.pdf':
+    'Comparison of Placenta Praevia and Abruptio Placenta',
+
+  '04-labour-care-guide-s03.pdf':
+    'Section 1: Identifying information and labour characteristics at admission',
+
+  '05-active-management-third-stage-s04.pdf':
+    'Heat-Stable Carbetocin in the Prevention of Postpartum Haemorrhage',
+
+  '06-postpartum-haemorrhage-s07.pdf':
+    'Vaginal and Surgical Procedures While in the NASG',
+
+  '06-postpartum-haemorrhage-s09.pdf':
+    'Cleaning and Folding the NASG',
+
+  '06-postpartum-haemorrhage-s10.pdf':
+    'Keeping the Woman Safe in the NASG',
+
+  '13-neonatal-resuscitation-s02.pdf':
+    'The Golden Minute',
+
+  '13-neonatal-resuscitation-s03.pdf':
+    'Resuscitation Algorithm: Airway',
+
+  '13-neonatal-resuscitation-s04.pdf':
+    'Resuscitation Algorithm: Breathing',
+
+  '13-neonatal-resuscitation-s05.pdf':
+    'Resuscitation Algorithm: Circulation',
+
   '13-neonatal-resuscitation-s07.pdf':
     'Assess ABCDE fully with frequent reassessment every 2 minutes',
 
@@ -142,9 +180,7 @@ function parsePdfSources(extractedText: string): PdfSource[] {
     }
 
     const extractedTitle = extractPageOneTitle(block, fileName);
-
-    const title =
-      SECTION_TITLE_OVERRIDES[fileName] ?? extractedTitle;
+    const title = SECTION_TITLE_OVERRIDES[fileName] ?? extractedTitle;
 
     sources.push({
       fileName,
@@ -156,11 +192,6 @@ function parsePdfSources(extractedText: string): PdfSource[] {
   return sources;
 }
 
-/**
- * Validate every source PDF before copying any files.
- * This prevents a missing or oversized PDF from being discovered
- * halfway through the seeding process.
- */
 async function validatePdfFiles(sources: PdfSource[]): Promise<void> {
   for (const source of sources) {
     const originalPath = join(PDF_DIRECTORY, source.fileName);
@@ -177,41 +208,45 @@ async function validatePdfFiles(sources: PdfSource[]): Promise<void> {
       throw new Error(`Source path is not a file: ${originalPath}`);
     }
 
-    if (fileInfo.size > MAX_FILE_SIZE) {
+    if (fileInfo.size === 0 || fileInfo.size > MAX_FILE_SIZE) {
       throw new Error(
-        `${source.fileName} exceeds the 5 MB upload limit.`,
+        `${source.fileName} must be non-empty and no larger than 5 MB.`,
+      );
+    }
+
+    const fileBuffer = await readFile(originalPath);
+
+    if (
+      fileBuffer.length < 5 ||
+      fileBuffer.subarray(0, 5).toString('ascii') !== '%PDF-'
+    ) {
+      throw new Error(
+        `${source.fileName} is not a valid PDF: missing PDF signature.`,
       );
     }
   }
 
-  console.log(`Validated all ${sources.length} source PDFs.`);
-}
-
-async function preparePdfFiles(sources: PdfSource[]): Promise<void> {
-  await mkdir(UPLOAD_DIRECTORY, { recursive: true });
-
-  for (const source of sources) {
-    const originalPath = join(PDF_DIRECTORY, source.fileName);
-    const destinationPath = join(UPLOAD_DIRECTORY, source.fileName);
-
-    await copyFile(originalPath, destinationPath);
-  }
-
   console.log(
-    `Copied ${sources.length} PDFs into uploads/learning-materials.`,
+    `Validated all ${sources.length} source PDFs (existence, size and PDF signatures).`,
   );
 }
 
-async function seedModules(
+function createStorageKey(
+  trainingModuleId: string,
+  sectionId: string,
+  checksum: string,
+): string {
+  return `emonc/curriculum/${trainingModuleId}/sections/${sectionId}/${checksum}.pdf`;
+}
+
+async function seedModuleRecords(
   manager: EntityManager,
   sources: PdfSource[],
-): Promise<void> {
+): Promise<number> {
   const moduleRepository = manager.getRepository(TrainingModule);
   const sectionRepository = manager.getRepository(ModuleSection);
-  const materialRepository = manager.getRepository(LearningMaterial);
 
   let totalSections = 0;
-  let totalMaterials = 0;
 
   for (const [moduleIndex, group] of MODULE_GROUPS.entries()) {
     const moduleSources = sources.filter(
@@ -243,11 +278,39 @@ async function seedModules(
       `\nModule ${moduleIndex + 1}/${MODULE_GROUPS.length}: ${group.title}`,
     );
 
+    if (trainingModule.status === TrainingModuleStatus.PUBLISHED) {
+      const publishedSections = await sectionRepository.find({
+        where: { trainingModuleId: trainingModule.id },
+        order: { displayOrder: 'ASC' },
+      });
+
+      if (publishedSections.length !== moduleSources.length) {
+        throw new Error(
+          `Published module "${group.title}" has ${publishedSections.length} sections; expected ${moduleSources.length}. Refusing to modify it.`,
+        );
+      }
+
+      for (const [index, section] of publishedSections.entries()) {
+        if (
+          section.displayOrder !== index + 1 ||
+          section.title !== moduleSources[index].title
+        ) {
+          throw new Error(
+            `Published module "${group.title}" has a curriculum structure mismatch at section ${index + 1}. Refusing to modify it.`,
+          );
+        }
+      }
+
+      totalSections += publishedSections.length;
+      console.log(
+        `  Published module validated; ${publishedSections.length} sections left unchanged.`,
+      );
+      continue;
+    }
+
     for (const [sectionIndex, source] of moduleSources.entries()) {
       const displayOrder = sectionIndex + 1;
 
-      // Identify sections by their position within the module.
-      // This preserves separate sections even when titles repeat.
       let section = await sectionRepository.findOne({
         where: {
           trainingModuleId: trainingModule.id,
@@ -270,58 +333,182 @@ async function seedModules(
         section.isActive = true;
       }
 
-      section = await sectionRepository.save(section);
+      await sectionRepository.save(section);
       totalSections++;
 
-      const fileUrl = `/uploads/learning-materials/${source.fileName}`;
-
-      let material = await materialRepository.findOne({
-        where: {
-          trainingModuleId: trainingModule.id,
-          fileName: source.fileName,
-        },
-      });
-
-      const fileInfo = await stat(
-        join(UPLOAD_DIRECTORY, source.fileName),
-      );
-
-      const materialData = {
-        title: source.title,
-        description: null,
-        type: LearningMaterialType.SLIDES,
-        fileUrl,
-        fileName: source.fileName,
-        mimeType: 'application/pdf',
-        fileSize: fileInfo.size,
-        externalUrl: null,
-        durationSeconds: null,
-        isRequired: true,
-        displayOrder,
-        isActive: true,
-        trainingModuleId: trainingModule.id,
-      };
-
-      if (!material) {
-        material = materialRepository.create(materialData);
-      } else {
-        Object.assign(material, materialData);
-      }
-
-      await materialRepository.save(material);
-      totalMaterials++;
-
-      console.log(`  ${displayOrder}. ${source.title}`);
+      console.log(`  Prepared ${displayOrder}. ${source.title}`);
     }
   }
 
-  console.log('\nSeeding summary:');
-  console.log(`Modules: ${MODULE_GROUPS.length}`);
-  console.log(`Sections processed: ${totalSections}`);
-  console.log(`PDF materials processed: ${totalMaterials}`);
+  return totalSections;
+}
+
+async function uploadSectionPdfs(
+  manager: EntityManager,
+  storage: FileStorageService,
+  sources: PdfSource[],
+): Promise<{ uploaded: number; skipped: number; replaced: number }> {
+  const moduleRepository = manager.getRepository(TrainingModule);
+  const sectionRepository = manager.getRepository(ModuleSection);
+
+  let uploaded = 0;
+  let skipped = 0;
+  let replaced = 0;
+
+  for (const group of MODULE_GROUPS) {
+    const trainingModule = await moduleRepository.findOne({
+      where: { title: group.title },
+    });
+
+    if (!trainingModule) {
+      throw new Error(`Training module not found: ${group.title}`);
+    }
+
+    const moduleSources = sources.filter(
+      (source) => source.modulePrefix === group.prefix,
+    );
+
+    console.log(`\nUploading PDFs for ${group.title}`);
+
+    for (const [sectionIndex, source] of moduleSources.entries()) {
+      const displayOrder = sectionIndex + 1;
+
+      const section = await sectionRepository.findOne({
+        where: {
+          trainingModuleId: trainingModule.id,
+          displayOrder,
+        },
+      });
+
+      if (!section) {
+        throw new Error(
+          `Section ${displayOrder} not found in module ${group.title}`,
+        );
+      }
+
+      const originalPath = join(PDF_DIRECTORY, source.fileName);
+      const body = await readFile(originalPath);
+
+      if (
+        body.length === 0 ||
+        body.length > MAX_FILE_SIZE ||
+        body.subarray(0, 5).toString('ascii') !== '%PDF-'
+      ) {
+        throw new Error(`Invalid PDF source: ${source.fileName}`);
+      }
+
+      const checksum = createHash('sha256')
+        .update(body)
+        .digest('hex');
+
+      const storageKey = createStorageKey(
+        trainingModule.id,
+        section.id,
+        checksum,
+      );
+
+      const previousStorageKey = section.storageKey;
+
+      if (trainingModule.status === TrainingModuleStatus.PUBLISHED) {
+        if (
+          section.title !== source.title ||
+          previousStorageKey !== storageKey ||
+          !(await storage.exists(storageKey))
+        ) {
+          throw new Error(
+            `Published module "${group.title}" section "${source.title}" does not have its expected curriculum PDF in storage. Refusing to upload or replace it.`,
+          );
+        }
+
+        skipped++;
+        console.log(
+          `  Verified published PDF: ${source.fileName}`,
+        );
+        continue;
+      }
+
+      if (
+        previousStorageKey === storageKey &&
+        await storage.exists(storageKey)
+      ) {
+        section.title = source.title;
+        section.fileName = source.fileName;
+        section.mimeType = 'application/pdf';
+        section.fileSize = body.length;
+
+        await sectionRepository.save(section);
+
+        skipped++;
+        console.log(`  Skipped (already stored): ${source.fileName}`);
+        continue;
+      }
+
+      await storage.upload({
+        key: storageKey,
+        body,
+        contentType: 'application/pdf',
+        contentLength: body.length,
+        metadata: {
+          sha256: checksum,
+          source: 'emonc-curriculum-seed',
+          filename: source.fileName,
+        },
+      });
+
+      section.storageKey = storageKey;
+      section.fileName = source.fileName;
+      section.mimeType = 'application/pdf';
+      section.fileSize = body.length;
+      section.title = source.title;
+
+      try {
+        await sectionRepository.save(section);
+      } catch (error) {
+        if (storageKey !== previousStorageKey) {
+          try {
+            await storage.delete(storageKey);
+          } catch (cleanupError) {
+            console.error(
+              `Failed to clean up unreferenced object ${storageKey}:`,
+              cleanupError,
+            );
+          }
+        } else {
+          console.error(
+            `Database save failed while restoring the previously referenced object: ${storageKey}. The object was retained to avoid breaking the existing reference.`,
+          );
+        }
+
+        throw error;
+      }
+
+      uploaded++;
+
+      if (previousStorageKey) {
+        replaced++;
+
+        try {
+          await storage.delete(previousStorageKey);
+        } catch (error) {
+          console.error(
+            `Warning: new PDF saved, but previous object could not be deleted: ${previousStorageKey}`,
+            error,
+          );
+        }
+      }
+
+      console.log(`  Stored: ${source.fileName}`);
+    }
+  }
+
+  return { uploaded, skipped, replaced };
 }
 
 async function seedEmoncModules(): Promise<void> {
+  let appContext: Awaited<
+    ReturnType<typeof NestFactory.createApplicationContext>
+  > | undefined;
+
   try {
     console.log('Starting EmONC curriculum seeding...');
 
@@ -338,27 +525,91 @@ async function seedEmoncModules(): Promise<void> {
       );
     }
 
-    console.log(`Verified ${sources.length} PDF records.`);
+    const expectedSectionCounts: Record<string, number> = {
+      '01-': 10,
+      '02-': 4,
+      '03-': 4,
+      '04-': 8,
+      '05-': 4,
+      '06-': 10,
+      '07-': 3,
+      '08-': 4,
+      '09-': 2,
+      '10-': 3,
+      '11-': 7,
+      '12-': 6,
+      '13-': 8,
+    };
 
-    // Validate all source files before copying or touching the database.
+    const duplicateFileNames = sources
+      .map((source) => source.fileName)
+      .filter(
+        (fileName, index, fileNames) =>
+          fileNames.indexOf(fileName) !== index,
+      );
+
+    if (duplicateFileNames.length > 0) {
+      throw new Error(
+        `Duplicate PDF records found: ${[...new Set(duplicateFileNames)].join(', ')}`,
+      );
+    }
+
+    for (const group of MODULE_GROUPS) {
+      const actualCount = sources.filter(
+        (source) => source.modulePrefix === group.prefix,
+      ).length;
+
+      const expectedCount = expectedSectionCounts[group.prefix];
+
+      if (actualCount !== expectedCount) {
+        throw new Error(
+          `Module "${group.title}" (${group.prefix}) has ${actualCount} PDFs; expected ${expectedCount}.`,
+        );
+      }
+    }
+
+    console.log(
+      `Verified ${sources.length} unique PDF records across all ${MODULE_GROUPS.length} modules.`,
+    );
+
     await validatePdfFiles(sources);
 
-    // Copy PDFs into the local upload directory.
-    await preparePdfFiles(sources);
+    appContext = await NestFactory.createApplicationContext(
+      CurriculumSeedModule,
+      { logger: ['error', 'warn', 'log'] },
+    );
+
+    const storage = appContext.get(FileStorageService);
 
     await dataSource.initialize();
 
-    await dataSource.transaction(async (manager) => {
-      await seedModules(manager, sources);
-    });
+    const totalSections = await dataSource.transaction((manager) =>
+      seedModuleRecords(manager, sources),
+    );
+
+    const result = await uploadSectionPdfs(
+      dataSource.manager,
+      storage,
+      sources,
+    );
 
     console.log('\nEmONC curriculum seeding completed successfully.');
+    console.log(`Modules: ${MODULE_GROUPS.length}`);
+    console.log(`Sections prepared: ${totalSections}`);
+    console.log(`PDFs uploaded: ${result.uploaded}`);
+    console.log(`PDFs already stored: ${result.skipped}`);
+    console.log(`Previous objects replaced: ${result.replaced}`);
+    console.log('Supplementary LearningMaterial records were not modified.');
   } catch (error: unknown) {
     console.error('\nEmONC curriculum seeding failed:', error);
     process.exitCode = 1;
   } finally {
     if (dataSource.isInitialized) {
       await dataSource.destroy();
+    }
+
+    if (appContext) {
+      await appContext.close();
     }
   }
 }
