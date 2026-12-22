@@ -1,6 +1,7 @@
 
 import {
   BadRequestException,
+  ForbiddenException,
   Injectable,
   Logger,
   NotFoundException,
@@ -13,6 +14,11 @@ import { FileStorageService } from '../../../shared/file-storage/file-storage.se
 
 import { ModuleSection } from './entities/module-section.entity.js';
 import { TrainingModule } from '../training-modules/entities/training-module.entity.js';
+import { CohortModuleAssignment } from '../../cohorts/cohort-module-assignments/entities/cohort-module-assignment.entity.js';
+import { CohortStatus } from '../../cohorts/enum/cohorts.enum.js';
+import { ProgressService } from '../../progress/progress.service.js';
+import { EmoncRole } from '../../../shared/enums/emonc-role.enum.js';
+import { UserRoleAssignment } from '../../../shared/rbac/user-role-assignments/entities/user-role-assignment.entity.js';
 
 import { CreateModuleSectionDto } from './dto/create-module-section.dto.js';
 import { UpdateModuleSectionDto } from './dto/update-module-section.dto.js';
@@ -37,6 +43,14 @@ export class ModuleSectionsService {
     private readonly audit: AuditService,
 
     private readonly fileStorage: FileStorageService,
+
+    @InjectRepository(CohortModuleAssignment)
+    private readonly cohortModuleAssignmentRepository: Repository<CohortModuleAssignment>,
+
+    @InjectRepository(UserRoleAssignment)
+    private readonly userRoleAssignmentRepository: Repository<UserRoleAssignment>,
+
+    private readonly progressService: ProgressService,
   ) {}
 
   // Verify that a training module exists
@@ -308,6 +322,92 @@ export class ModuleSectionsService {
         trainingModuleId: section.trainingModuleId,
       },
     });
+  }
+
+  // Generate a short-lived download URL after checking the learner's access.
+  async downloadPdf(
+    id: string,
+    userId: string,
+    progressId?: string,
+  ): Promise<string> {
+    if (!userId) {
+      throw new BadRequestException('Authenticated user is required');
+    }
+
+    const section = await this.moduleSectionRepository.findOne({
+      where: { id, isActive: true },
+      relations: { trainingModule: true },
+    });
+
+    if (!section) {
+      throw new NotFoundException('Active module section not found');
+    }
+
+    if (section.trainingModule.status !== TrainingModuleStatus.PUBLISHED) {
+      throw new NotFoundException('Published training module not found');
+    }
+
+    if (!section.storageKey) {
+      throw new NotFoundException('This section does not have an uploaded PDF');
+    }
+
+    const assignments = await this.userRoleAssignmentRepository
+      .createQueryBuilder('assignment')
+      .innerJoinAndSelect('assignment.role', 'role')
+      .where('assignment.userId = :userId', { userId })
+      .andWhere('role.module = :module', { module: 'EMONC' })
+      .andWhere('role.isActive = :roleActive', { roleActive: true })
+      .andWhere('assignment.revokedAt IS NULL')
+      .andWhere(
+        '(assignment.expiresAt IS NULL OR assignment.expiresAt > CURRENT_TIMESTAMP)',
+      )
+      .getMany();
+
+    const activeRoles = assignments.map((assignment) => assignment.role.code);
+
+    if (activeRoles.includes(EmoncRole.PROGRAM_LEAD)) {
+      // Program Leads can access published section PDFs without a progress record.
+    } else if (activeRoles.includes(EmoncRole.MENTOR)) {
+      const mentorAssignmentCount = await this.cohortModuleAssignmentRepository
+        .createQueryBuilder('moduleAssignment')
+        .innerJoin('moduleAssignment.cohort', 'cohort')
+        .where('moduleAssignment.trainingModuleId = :trainingModuleId', {
+          trainingModuleId: section.trainingModuleId,
+        })
+        .andWhere('cohort.mentorId = :userId', { userId })
+        .andWhere('cohort.status = :status', {
+          status: CohortStatus.ACTIVE,
+        })
+        .getCount();
+
+      if (mentorAssignmentCount === 0) {
+        throw new ForbiddenException(
+          'You are not assigned to an active cohort using this module',
+        );
+      }
+    } else if (activeRoles.includes(EmoncRole.MENTEE)) {
+      if (!progressId) {
+        throw new BadRequestException(
+          'progressId is required when a mentee downloads a section PDF',
+        );
+      }
+
+      await this.progressService.assertSectionUnlocked(
+        userId,
+        progressId,
+        section.id,
+      );
+    } else {
+      throw new ForbiddenException(
+        'You do not have permission to download this section PDF',
+      );
+    }
+
+    return this.fileStorage.createDownloadUrl(
+      section.storageKey,
+      undefined,
+      section.fileName ?? undefined,
+    );
   }
 
   private toResponse(
