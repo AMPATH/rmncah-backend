@@ -105,18 +105,18 @@ const sections: Array<{
         "crossReference": null,
         "order": 2
       },
-      {
-        "code": "PROF.GPS",
-        "text": "GPS Code",
-        "helpText": null,
-        "responseType": "TEXT",
-        "options": null,
-        "config": null,
-        "isRequired": false,
-        "maxPoints": 0,
-        "crossReference": null,
-        "order": 3
-      },
+     {
+      "code": "PROF.GPS",
+      "text": "GPS Code",
+      "helpText": null,
+      "responseType": "TEXT",
+      "options": null,
+      "config": null,
+      "isRequired": false,
+      "maxPoints": 0,
+      "crossReference": null,
+      "order": 3
+},
       {
         "code": "PROF.DATE",
         "text": "Date of assessment (DD/MM/YYYY)",
@@ -142,10 +142,10 @@ const sections: Array<{
         "order": 5
       },
       {
-        "code": "PROF.START_TIME",
-        "text": "Start time",
+        "code": "PROF.START_DATE",
+        "text": "Start date",
         "helpText": null,
-        "responseType": "TIME",
+        "responseType": "DATE",
         "options": null,
         "config": null,
         "isRequired": true,
@@ -154,10 +154,10 @@ const sections: Array<{
         "order": 6
       },
       {
-        "code": "PROF.END_TIME",
-        "text": "End time",
+        "code": "PROF.END_DATE",
+        "text": "End date",
         "helpText": null,
-        "responseType": "TIME",
+        "responseType": "DATE",
         "options": null,
         "config": null,
         "isRequired": false,
@@ -878,7 +878,7 @@ const sections: Array<{
       },
       {
         "code": "EQ.10",
-        "text": "Ambu bag (200-300 ML capacity) with masks (neonatal â€“ pre-term (size 0))",
+        "text": "Ambu bag (200-300 ML capacity) with masks (neonatal-pre-term (size 0))",
         "helpText": null,
         "responseType": "COMPOSITE",
         "options": null,
@@ -908,7 +908,7 @@ const sections: Array<{
       },
       {
         "code": "EQ.11",
-        "text": "Ambu bag (200-300 ML capacity) with masks (neonatal â€“ term (size 1))",
+        "text": "Ambu bag (200-300 ML capacity) with masks (neonatal-term (size 1))",
         "helpText": null,
         "responseType": "COMPOSITE",
         "options": null,
@@ -2286,7 +2286,7 @@ const sections: Array<{
       },
       {
         "code": "SF.5",
-        "text": "Remove retained products â€“ MVA",
+        "text": "Remove retained products-MVA",
         "helpText": null,
         "responseType": "COMPOSITE",
         "options": null,
