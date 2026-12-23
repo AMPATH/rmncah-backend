@@ -834,7 +834,12 @@ export class CohortsService {
       status: CohortTransferRequestStatus.PENDING,
     });
 
-    return this.transferRequestRepository.save(request);
+    const saved = await this.transferRequestRepository.save(request);
+
+    // Notifications are best-effort and must not prevent request creation.
+    await this.notifyTransferRequested(saved.id);
+
+    return saved;
   }
 
   // GET THE LOGGED-IN MENTEE'S TRANSFER REQUESTS
@@ -926,7 +931,7 @@ export class CohortsService {
   ): Promise<CohortTransferRequest> {
     const countyId = await this.assertActiveCountyReviewer(reviewerId);
 
-    return this.dataSource.transaction(async (manager) => {
+    const reviewed = await this.dataSource.transaction(async (manager) => {
       const request = await manager.findOne(CohortTransferRequest, {
         where: { id: requestId },
         lock: { mode: 'pessimistic_write' },
@@ -1226,5 +1231,205 @@ export class CohortsService {
 
       return manager.save(CohortTransferRequest, request);
     });
+
+    // Notify only after the transaction commits successfully.
+    await this.notifyTransferReviewed(reviewed.id);
+
+    return reviewed;
+  }
+
+  // Find active County Mentor RH users assigned to the mentee's county.
+  private async findCountyMentorIds(countyId: string): Promise<string[]> {
+    const now = new Date();
+
+    const rows = await this.dataSource
+      .getRepository(UserRoleAssignment)
+      .createQueryBuilder('ra')
+      .innerJoin('ra.role', 'role')
+      .innerJoin('ra.organizationAssignment', 'org')
+      .where('role.code = :code', { code: 'COUNTY_MENTOR_RH' })
+      .andWhere('role.module = :module', { module: SystemModule.EMONC })
+      .andWhere('role.isActive = :active', { active: true })
+      .andWhere('ra.revokedAt IS NULL')
+      .andWhere('(ra.expiresAt IS NULL OR ra.expiresAt > :now)', { now })
+      .andWhere('org.level = :level', { level: 'COUNTY' })
+      .andWhere('org.countyId = :countyId', { countyId })
+      .andWhere('org.endDate IS NULL')
+      .andWhere('org.startDate <= :now', { now })
+      .select('DISTINCT ra.userId', 'userId')
+      .getRawMany<{ userId: string }>();
+
+    return rows.map((row) => row.userId);
+  }
+
+  private async loadTransferRequest(
+    requestId: string,
+  ): Promise<CohortTransferRequest | null> {
+    return this.transferRequestRepository.findOne({
+      where: { id: requestId },
+      relations: {
+        mentee: true,
+        currentCohort: {
+          mentor: true,
+          facility: { subCounty: true },
+        },
+        approvedCohort: { mentor: true },
+      },
+    });
+  }
+
+  // Send to each recipient independently so one failed email does not block others.
+  private async notifyTransferRecipients(
+    recipientIds: string[],
+    notification: {
+      type: NotificationType;
+      title: string;
+      message: string;
+      entityType: string;
+      entityId: string;
+      actionUrl: string;
+    },
+    dedupeKey: string,
+  ): Promise<void> {
+    for (const recipientId of [...new Set(recipientIds)].filter(Boolean)) {
+      try {
+        await this.notificationsService.createNotification(
+          { recipientId, ...notification },
+          {
+            sendEmail: true,
+            dedupeKey: `${dedupeKey}:${recipientId}`,
+          },
+        );
+      } catch (error) {
+        this.logger.error(
+          `Transfer notification failed for recipient ${recipientId}`,
+          error instanceof Error ? error.stack : String(error),
+        );
+      }
+    }
+  }
+
+  // Notify County Mentor RH and the current mentor when a request is submitted.
+  private async notifyTransferRequested(requestId: string): Promise<void> {
+    try {
+      const request = await this.loadTransferRequest(requestId);
+      if (!request?.mentee || !request.currentCohort) return;
+
+      const menteeName = `${request.mentee.firstName} ${request.mentee.lastName}`;
+      const cohort = request.currentCohort;
+      const facilityName = cohort.facility?.name ?? 'their facility';
+      const countyId = cohort.facility?.subCounty?.countyId;
+      const countyMentorIds = countyId
+        ? await this.findCountyMentorIds(countyId)
+        : [];
+
+      if (countyMentorIds.length > 0) {
+        await this.notifyTransferRecipients(
+          countyMentorIds,
+          {
+            type: NotificationType.TRANSFER_REQUEST_SUBMITTED,
+            title: 'Mentor change request to review',
+            message: `${menteeName} in the cohort "${cohort.name}" at ${facilityName} has asked to move to another mentor. Review the request on the Mentees page.`,
+            entityType: 'COHORT_TRANSFER_REQUEST',
+            entityId: request.id,
+            actionUrl: '/emonc/county-mentor/mentees',
+          },
+          `transfer-submitted:${request.id}`,
+        );
+      }
+
+      if (cohort.mentorId) {
+        await this.notifyTransferRecipients(
+          [cohort.mentorId],
+          {
+            type: NotificationType.TRANSFER_REQUEST_SUBMITTED,
+            title: 'A mentee asked to change mentor',
+            message: `${menteeName} has asked to move from your cohort "${cohort.name}" to another mentor. The County Mentor will review the request.`,
+            entityType: 'COHORT_TRANSFER_REQUEST',
+            entityId: request.id,
+            actionUrl: '/emonc/mentor/mentees',
+          },
+          `transfer-submitted-mentor:${request.id}`,
+        );
+      }
+    } catch (error) {
+      this.logger.error(
+        `Transfer request notifications failed for ${requestId}`,
+        error instanceof Error ? error.stack : String(error),
+      );
+    }
+  }
+
+  // Notify the mentee after approval/rejection; notify both mentors on approval.
+  private async notifyTransferReviewed(requestId: string): Promise<void> {
+    try {
+      const request = await this.loadTransferRequest(requestId);
+      if (!request?.mentee || !request.currentCohort) return;
+
+      const mentee = request.mentee;
+      const menteeName = `${mentee.firstName} ${mentee.lastName}`;
+      const current = request.currentCohort;
+      const destination = request.approvedCohort;
+      const approved =
+        request.status === CohortTransferRequestStatus.APPROVED &&
+        Boolean(destination);
+      const comments = request.reviewComments
+        ? ` Comments: ${request.reviewComments}`
+        : '';
+
+      await this.notifyTransferRecipients(
+        [mentee.id],
+        {
+          type: NotificationType.TRANSFER_REQUEST_REVIEWED,
+          title: approved
+            ? 'Your mentor change was approved'
+            : 'Your mentor change was not approved',
+          message: approved
+            ? `Hello ${menteeName}, you have been moved to the cohort "${destination!.name}"${destination!.mentor ? ` with ${destination!.mentor.firstName} ${destination!.mentor.lastName}` : ''}. Your progress moved with you.${comments}`
+            : `Hello ${menteeName}, your request to change mentor was not approved. You stay in the cohort "${current.name}".${comments}`,
+          entityType: 'COHORT_TRANSFER_REQUEST',
+          entityId: request.id,
+          actionUrl: '/emonc/mentee/cohorts',
+        },
+        `transfer-reviewed:${request.id}`,
+      );
+
+      if (!approved || !destination) return;
+
+      if (current.mentorId) {
+        await this.notifyTransferRecipients(
+          [current.mentorId],
+          {
+            type: NotificationType.MENTEE_TRANSFERRED,
+            title: 'A mentee moved to another mentor',
+            message: `${menteeName} has moved from your cohort "${current.name}" to the cohort "${destination.name}".`,
+            entityType: 'COHORT',
+            entityId: current.id,
+            actionUrl: '/emonc/mentor/mentees',
+          },
+          `transfer-left:${request.id}`,
+        );
+      }
+
+      if (destination.mentorId) {
+        await this.notifyTransferRecipients(
+          [destination.mentorId],
+          {
+            type: NotificationType.MENTEE_TRANSFERRED,
+            title: 'A mentee joined your cohort',
+            message: `${menteeName} has moved into your cohort "${destination.name}" from the cohort "${current.name}". Their progress came with them.`,
+            entityType: 'COHORT',
+            entityId: destination.id,
+            actionUrl: '/emonc/mentor/mentees',
+          },
+          `transfer-joined:${request.id}`,
+        );
+      }
+    } catch (error) {
+      this.logger.error(
+        `Transfer review notifications failed for ${requestId}`,
+        error instanceof Error ? error.stack : String(error),
+      );
+    }
   }
 }

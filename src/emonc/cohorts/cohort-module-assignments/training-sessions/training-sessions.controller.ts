@@ -1,4 +1,3 @@
-
 import {
   Body,
   Controller,
@@ -29,18 +28,15 @@ import { EmoncRole } from '../../../../shared/enums/emonc-role.enum.js';
 
 interface AuthenticatedRequest extends Request {
   user: {
-    userId: string;
+    id: string;
+    sessionId: string;
     email: string;
-    role: string;
   };
 }
 
 @Controller('emonc/training-sessions')
 @UseGuards(JwtAuthGuard, RolesGuard)
-@Roles(
-  SystemModule.EMONC,
-  EmoncRole.MENTOR,
-)
+@Roles(SystemModule.EMONC, EmoncRole.MENTOR)
 export class TrainingSessionsController {
   constructor(
     private readonly trainingSessionsService: TrainingSessionsService,
@@ -56,7 +52,7 @@ export class TrainingSessionsController {
     return this.trainingSessionsService.create(
       assignmentId,
       dto,
-      request.user.userId,
+      request.user.id,
     );
   }
 
@@ -68,7 +64,7 @@ export class TrainingSessionsController {
   ) {
     return this.trainingSessionsService.findByAssignment(
       assignmentId,
-      request.user.userId,
+      request.user.id,
     );
   }
 
@@ -80,7 +76,7 @@ export class TrainingSessionsController {
   ) {
     return this.trainingSessionsService.findOne(
       sessionId,
-      request.user.userId,
+      request.user.id,
     );
   }
 
@@ -94,7 +90,7 @@ export class TrainingSessionsController {
     return this.trainingSessionsService.update(
       sessionId,
       dto,
-      request.user.userId,
+      request.user.id,
     );
   }
 
@@ -108,7 +104,7 @@ export class TrainingSessionsController {
     return this.trainingSessionsService.updateStatus(
       sessionId,
       dto,
-      request.user.userId,
+      request.user.id,
     );
   }
 
@@ -120,7 +116,7 @@ export class TrainingSessionsController {
   ) {
     return this.trainingSessionsService.remove(
       sessionId,
-      request.user.userId,
+      request.user.id,
     );
   }
 }

@@ -71,11 +71,7 @@ export class Progress {
     nullable: true,
   })
   completedAt: Date | null;
-  @Column({
-  type: 'datetime',
-  nullable: true,
-})
-contentCompletedAt: Date | null;
+
 //relationships
   @ManyToOne(
     () => User,
