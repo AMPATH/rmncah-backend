@@ -96,7 +96,7 @@ function extractPageOneTitle(block: string, fileName: string): string {
 
   if (meaningfulLines[0] === meaningfulLines[0].toUpperCase()) {
     for (const line of meaningfulLines.slice(1, 3)) {
-      if (/^[â€¢â—â–ª]/.test(line)) break;
+      if (/^[•●▪]/.test(line)) break;
       if (/^\d+$/.test(line)) break;
       if (/^\(?\d+\s*(MINUTES?|MINS?)\)?$/i.test(line)) break;
 
