@@ -5,6 +5,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { createObserveModule } from '@nestjs/observe';
 
 import { AppController } from './app.controller.js';
+import { HealthController } from './health/health.controller.js';
 import { AppService } from './app.service.js';
 
 import { envValidationSchema } from './config/env.validation.js';
@@ -67,7 +68,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     FacilitiesImportModule,
   ],
 
-  controllers: [AppController],
+  controllers: [AppController, HealthController],
   providers: [
     AppService,
     {
