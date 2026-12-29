@@ -1,4 +1,4 @@
-ï»¿import dataSource from '../data-source.js';
+import dataSource from '../data-source.js';
 
 import { AssessmentTemplate } from '../../emonc/site-assessments/templates/entities/assessment-template.entity.js';
 import { AssessmentSection } from '../../emonc/site-assessments/templates/entities/assessment-section.entity.js';
@@ -105,18 +105,18 @@ const sections: Array<{
         "crossReference": null,
         "order": 2
       },
-     {
-      "code": "PROF.GPS",
-      "text": "GPS Code",
-      "helpText": null,
-      "responseType": "TEXT",
-      "options": null,
-      "config": null,
-      "isRequired": false,
-      "maxPoints": 0,
-      "crossReference": null,
-      "order": 3
-},
+      {
+        "code": "PROF.GPS",
+        "text": "GPS Code",
+        "helpText": null,
+        "responseType": "TEXT",
+        "options": null,
+        "config": null,
+        "isRequired": false,
+        "maxPoints": 0,
+        "crossReference": null,
+        "order": 3
+      },
       {
         "code": "PROF.DATE",
         "text": "Date of assessment (DD/MM/YYYY)",
@@ -142,10 +142,10 @@ const sections: Array<{
         "order": 5
       },
       {
-        "code": "PROF.START_DATE",
-        "text": "Start date",
+        "code": "PROF.START_TIME",
+        "text": "Start time",
         "helpText": null,
-        "responseType": "DATE",
+        "responseType": "TIME",
         "options": null,
         "config": null,
         "isRequired": true,
@@ -154,10 +154,10 @@ const sections: Array<{
         "order": 6
       },
       {
-        "code": "PROF.END_DATE",
-        "text": "End date",
+        "code": "PROF.END_TIME",
+        "text": "End time",
         "helpText": null,
-        "responseType": "DATE",
+        "responseType": "TIME",
         "options": null,
         "config": null,
         "isRequired": false,
@@ -818,7 +818,7 @@ const sections: Array<{
       },
       {
         "code": "EQ.8",
-        "text": "MVA kit (2 pairs of sterile gloves, 1 tray, 1 kidney dish, 1 gallipot, sponge holding forceps, ovum forceps, tenaculum, karmas cannula and adapter, syringe and piston, Cuscoâ€™s speculum, 2 small gallipots)",
+        "text": "MVA kit (2 pairs of sterile gloves, 1 tray, 1 kidney dish, 1 gallipot, sponge holding forceps, ovum forceps, tenaculum, karmas cannula and adapter, syringe and piston, Cusco’s speculum, 2 small gallipots)",
         "helpText": null,
         "responseType": "COMPOSITE",
         "options": null,
@@ -848,7 +848,7 @@ const sections: Array<{
       },
       {
         "code": "EQ.9",
-        "text": "Delivery Kit (5 Green towels, 1 Tray 10*14, 2 straight artery forceps 8â€™, cord scissors, episiotomy scissors, 2 needle holder 7 inches, 2 large kidney dish 10 inches, cord clamps, and 1 Gallipot)",
+        "text": "Delivery Kit (5 Green towels, 1 Tray 10*14, 2 straight artery forceps 8’, cord scissors, episiotomy scissors, 2 needle holder 7 inches, 2 large kidney dish 10 inches, cord clamps, and 1 Gallipot)",
         "helpText": "Randomly check 1 kit for contents.",
         "responseType": "COMPOSITE",
         "options": null,
@@ -878,7 +878,7 @@ const sections: Array<{
       },
       {
         "code": "EQ.10",
-        "text": "Ambu bag (200-300 ML capacity) with masks (neonatal-pre-term (size 0))",
+        "text": "Ambu bag (200-300 ML capacity) with masks (neonatal pre-term (size 0))",
         "helpText": null,
         "responseType": "COMPOSITE",
         "options": null,
@@ -908,7 +908,7 @@ const sections: Array<{
       },
       {
         "code": "EQ.11",
-        "text": "Ambu bag (200-300 ML capacity) with masks (neonatal-term (size 1))",
+        "text": "Ambu bag (200-300 ML capacity) with masks (neonatal term (size 1))",
         "helpText": null,
         "responseType": "COMPOSITE",
         "options": null,
@@ -1779,7 +1779,7 @@ const sections: Array<{
       },
       {
         "code": "DR.17",
-        "text": "IV Fluids assorted (Normal saline or Ringerâ€™s lactate or Half strength Darrowâ€™s-HSD) with IV administration set",
+        "text": "IV Fluids assorted (Normal saline or Ringer’s lactate or Half strength Darrow’s-HSD) with IV administration set",
         "helpText": null,
         "responseType": "YES_NO",
         "options": null,
@@ -2286,7 +2286,7 @@ const sections: Array<{
       },
       {
         "code": "SF.5",
-        "text": "Remove retained products-MVA",
+        "text": "Remove retained products - MVA",
         "helpText": null,
         "responseType": "COMPOSITE",
         "options": null,
@@ -3532,7 +3532,7 @@ const sections: Array<{
       },
       {
   code: 'QI.6',
-  text: 'Total score / 5â€¦â€¦â€¦â€¦â€¦â€¦â€¦â€¦â€¦â€¦â€¦â€¦â€¦â€¦â€¦â€¦â€¦â€¦â€¦â€¦â€¦â€¦â€¦â€¦â€¦â€¦â€¦â€¦â€¦â€¦â€¦.',
+  text: 'Total score / 5………………………………………………………………………………….',
   helpText: null,
   responseType: 'UNRESOLVED',
   options: null,
