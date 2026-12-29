@@ -27,7 +27,6 @@
     "migration:show": "npm run build && npm run typeorm -- migration:show -d dist/database/data-source.js",
     "seed:location": "npm run build && node --env-file=.env dist/database/seeds/location.seed.js",
     "seed:rbac": "npm run build && node --env-file=.env dist/database/seeds/rbac.seed.js",
-    "seed:program-lead": "npm run build && node --env-file=.env dist/database/seeds/program-lead.seed.js",
     "seed:assessment-template": "npm run build && node --env-file=.env dist/database/seeds/assessment-template.seed.js",
     "seed:modules": "npm run build && node --env-file=.env dist/database/seeds/emonc-modules.seed.js",
     "seed:facility": "npm run build && node --env-file=.env dist/database/seeds/facility.seed.js",
@@ -35,7 +34,9 @@
     "seed:icd11-causes": "npm run build && node --env-file=.env dist/database/seeds/icd11-cause.seed.js",
     "bootstrap:admin": "npm run build && node --env-file=.env dist/system-bootstrap/bootstrap-admin.js",
     "seed:contributing-factors": "npm run build && node --env-file=.env dist/database/seeds/contributing-factor.seed.js",
-    "generate:facility-data": "ts-node src/database/seeds/scripts/generate-facility-data.ts"
+    "generate:facility-data": "ts-node src/database/seeds/scripts/generate-facility-data.ts",
+    "db:create": "npm run build && node dist/database/scripts/create-database.js",
+    "db:setup": "npm run db:create && npm run migration:run && npm run seed:rbac && npm run seed:location && npm run seed:facility && npm run seed:community-units && npm run seed:icd11-causes && npm run seed:contributing-factors && npm run seed:modules && npm run seed:assessment-template"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1194.0",
