@@ -818,7 +818,7 @@ const sections: Array<{
       },
       {
         "code": "EQ.8",
-        "text": "MVA kit (2 pairs of sterile gloves, 1 tray, 1 kidney dish, 1 gallipot, sponge holding forceps, ovum forceps, tenaculum, karmas cannula and adapter, syringe and piston, Cuscoâ€™s speculum, 2 small gallipots)",
+        "text": "MVA kit (2 pairs of sterile gloves, 1 tray, 1 kidney dish, 1 gallipot, sponge holding forceps, ovum forceps, tenaculum, karmas cannula and adapter, syringe and piston, Cusco’s speculum, 2 small gallipots)",
         "helpText": null,
         "responseType": "COMPOSITE",
         "options": null,
@@ -848,7 +848,7 @@ const sections: Array<{
       },
       {
         "code": "EQ.9",
-        "text": "Delivery Kit (5 Green towels, 1 Tray 10*14, 2 straight artery forceps 8â€™, cord scissors, episiotomy scissors, 2 needle holder 7 inches, 2 large kidney dish 10 inches, cord clamps, and 1 Gallipot)",
+        "text": "Delivery Kit (5 Green towels, 1 Tray 10*14, 2 straight artery forceps 8’, cord scissors, episiotomy scissors, 2 needle holder 7 inches, 2 large kidney dish 10 inches, cord clamps, and 1 Gallipot)",
         "helpText": "Randomly check 1 kit for contents.",
         "responseType": "COMPOSITE",
         "options": null,
@@ -1779,7 +1779,7 @@ const sections: Array<{
       },
       {
         "code": "DR.17",
-        "text": "IV Fluids assorted (Normal saline or Ringerâ€™s lactate or Half strength Darrowâ€™s-HSD) with IV administration set",
+        "text": "IV Fluids assorted (Normal saline or Ringer’s lactate or Half strength Darrow’s-HSD) with IV administration set",
         "helpText": null,
         "responseType": "YES_NO",
         "options": null,
@@ -3532,7 +3532,7 @@ const sections: Array<{
       },
       {
   code: 'QI.6',
-  text: 'Total score / 5â€¦â€¦â€¦â€¦â€¦â€¦â€¦â€¦â€¦â€¦â€¦â€¦â€¦â€¦â€¦â€¦â€¦â€¦â€¦â€¦â€¦â€¦â€¦â€¦â€¦â€¦â€¦â€¦â€¦â€¦â€¦.',
+  text: 'Total score / 5………………………………………………………………………………….',
   helpText: null,
   responseType: 'UNRESOLVED',
   options: null,
