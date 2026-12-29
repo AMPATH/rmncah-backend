@@ -5,9 +5,10 @@ import { stdin, stdout } from 'node:process';
 import { SystemBootstrapModule } from './system-bootstrap.module.js';
 import { SystemBootstrapService } from './system-bootstrap.service.js';
 
-function getArgument(name: string): string | undefined {
-  const index = process.argv.indexOf(name);
-  return index >= 0 ? process.argv[index + 1] : undefined;
+function ask(question: string): Promise<string> {
+  const readline = createInterface({ input: stdin, output: stdout });
+
+  return readline.question(question).finally(() => readline.close());
 }
 
 function readHidden(prompt: string): Promise<string> {
@@ -77,57 +78,29 @@ function isValidPassword(password: string): boolean {
 }
 
 async function main(): Promise<void> {
-  const firstName = getArgument('--first-name')?.trim();
-  const lastName = getArgument('--last-name')?.trim();
-  const email = getArgument('--email')?.trim().toLowerCase();
-
-  if (!firstName || !lastName || !email) {
-    console.error(
-      'Usage: bootstrap:admin --first-name "First" --last-name "Last" --email "admin@example.com"',
+  if (!stdin.isTTY) {
+    throw new Error(
+      'Run this command from an interactive terminal.',
     );
-    process.exitCode = 1;
-    return;
+  }
+
+  console.log('\n========================================');
+  console.log(' INITIAL SYSTEM ADMINISTRATOR SETUP');
+  console.log('========================================\n');
+
+  const firstName = (await ask('Enter first name: ')).trim();
+  const lastName = (await ask('Enter last name: ')).trim();
+  const email = (await ask('Enter email address: ')).trim().toLowerCase();
+
+  if (!firstName || !lastName) {
+    throw new Error('First name and last name are required.');
   }
 
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    console.error('A valid email address is required.');
-    process.exitCode = 1;
-    return;
+    throw new Error('A valid email address is required.');
   }
 
-  if (!stdin.isTTY) {
-    console.error(
-      'Run this command from an interactive terminal to enter the password securely.',
-    );
-    process.exitCode = 1;
-    return;
-  }
-
-  console.log('\nInitial system administrator');
-  console.log('--------------------------------');
-  console.log(`Name:  ${firstName} ${lastName}`);
-  console.log(`Email: ${email}`);
-  console.log('Role:  SYSTEM_ADMIN');
-  console.log('Scope: Platform-wide');
-  console.log('Status after bootstrap: ACTIVE');
-  console.log('--------------------------------');
-
-  const readline = createInterface({ input: stdin, output: stdout });
-
-  try {
-    const answer = await readline.question(
-      'Proceed with initial administrator bootstrap? Type YES to continue: ',
-    );
-
-    if (answer.trim() !== 'YES') {
-      console.log('Bootstrap cancelled. No changes made.');
-      return;
-    }
-  } finally {
-    readline.close();
-  }
-
-  const password = await readHidden('Enter initial administrator password: ');
+  const password = await readHidden('Enter administrator password: ');
 
   if (!isValidPassword(password)) {
     throw new Error(
@@ -139,6 +112,25 @@ async function main(): Promise<void> {
 
   if (password !== confirmation) {
     throw new Error('Passwords do not match. Bootstrap was not started.');
+  }
+
+  console.log('\n----------------------------------------');
+  console.log('Administrator account details');
+  console.log('----------------------------------------');
+  console.log(`Name:  ${firstName} ${lastName}`);
+  console.log(`Email: ${email}`);
+  console.log('Role:  SYSTEM_ADMIN');
+  console.log('Scope: Platform-wide');
+  console.log('Status: ACTIVE');
+  console.log('----------------------------------------');
+
+  const answer = await ask(
+    '\nCreate this administrator account? Type YES to continue: ',
+  );
+
+  if (answer.trim() !== 'YES') {
+    console.log('Bootstrap cancelled. No changes made.');
+    return;
   }
 
   const app = await NestFactory.createApplicationContext(
@@ -164,6 +156,9 @@ async function main(): Promise<void> {
 }
 
 main().catch((error: unknown) => {
-  console.error('Bootstrap failed:', error instanceof Error ? error.message : 'Unknown error');
+  console.error(
+    'Bootstrap failed:',
+    error instanceof Error ? error.message : 'Unknown error',
+  );
   process.exitCode = 1;
 });

@@ -6,13 +6,11 @@ import {
   Entity,
   PrimaryColumn,
   UpdateDateColumn,
-  ManyToOne,
+  OneToOne,
   JoinColumn,
 } from 'typeorm';
 
 export enum SystemBootstrapStatus {
-  PENDING_INVITATION = 'PENDING_INVITATION',
-  INVITATION_SENT = 'INVITATION_SENT',
   COMPLETED = 'COMPLETED',
 }
 
@@ -21,10 +19,10 @@ export class SystemBootstrap {
   @PrimaryColumn({ type: 'varchar', length: 50 })
   bootstrapKey: string;
 
-  @Column({ type: 'varchar', length: 36, unique: true })
+  @Column({ type: 'varchar', length: 36 })
   initialAdminUserId: string;
 
-  @ManyToOne(() => User, { onDelete: 'RESTRICT' })
+  @OneToOne(() => User, { onDelete: 'RESTRICT' })
   @JoinColumn({
     name: 'initialAdminUserId',
     foreignKeyConstraintName: 'FK_system_bootstrap_initialAdminUserId',
@@ -34,7 +32,7 @@ export class SystemBootstrap {
   @Column({
     type: 'varchar',
     length: 30,
-    default: SystemBootstrapStatus.PENDING_INVITATION,
+    default: SystemBootstrapStatus.COMPLETED,
   })
   status: SystemBootstrapStatus;
 
