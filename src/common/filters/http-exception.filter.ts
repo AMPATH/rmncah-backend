@@ -1,3 +1,4 @@
+import { sanitizeUrl } from '../utils/sanitize-url.js';
 
 import {
   ArgumentsHost,
@@ -38,13 +39,10 @@ export class HttpExceptionFilter implements ExceptionFilter {
       ? exception.getStatus()
       : HttpStatus.INTERNAL_SERVER_ERROR;
 
-    const exceptionResponse = isHttpException
-      ? exception.getResponse()
-      : null;
+    const exceptionResponse = isHttpException ? exception.getResponse() : null;
 
     const responseBody =
-      typeof exceptionResponse === 'object' &&
-      exceptionResponse !== null
+      typeof exceptionResponse === 'object' && exceptionResponse !== null
         ? (exceptionResponse as Record<string, unknown>)
         : {};
 
@@ -53,9 +51,7 @@ export class HttpExceptionFilter implements ExceptionFilter {
       : undefined;
 
     // Preserve structured assessment validation diagnostics.
-    const incompleteSections = Array.isArray(
-      responseBody.incompleteSections,
-    )
+    const incompleteSections = Array.isArray(responseBody.incompleteSections)
       ? responseBody.incompleteSections
       : undefined;
 
@@ -77,21 +73,27 @@ export class HttpExceptionFilter implements ExceptionFilter {
           ? responseBody.error
           : HttpStatus[statusCode];
 
-    if (statusCode >= 500) {
-      const stack =
-        exception instanceof Error ? exception.stack : undefined;
-
-      this.logger.error(
-        `${request.method ?? 'UNKNOWN'} ${request.url ?? ''} - ${statusCode}`,
-        stack,
-      );
-    }
-
     const headerRequestId = request.headers?.['x-request-id'];
 
     const requestId = Array.isArray(headerRequestId)
       ? headerRequestId[0]
       : headerRequestId;
+
+    const safePath = sanitizeUrl(request.url ?? '');
+
+    if (statusCode >= 500) {
+      const stack = exception instanceof Error ? exception.stack : undefined;
+
+      this.logger.error(
+        JSON.stringify({
+          requestId,
+          method: request.method ?? 'UNKNOWN',
+          path: safePath,
+          statusCode,
+        }),
+        stack,
+      );
+    }
 
     response.status(statusCode).json({
       success: false,
@@ -99,14 +101,10 @@ export class HttpExceptionFilter implements ExceptionFilter {
       message,
       statusCode,
       error,
-      ...(validationMessages
-        ? { details: validationMessages }
-        : {}),
-      ...(incompleteSections !== undefined
-        ? { incompleteSections }
-        : {}),
+      ...(validationMessages ? { details: validationMessages } : {}),
+      ...(incompleteSections !== undefined ? { incompleteSections } : {}),
       timestamp: new Date().toISOString(),
-      path: request.url ?? '',
+      path: safePath,
       method: request.method ?? '',
     });
   }
