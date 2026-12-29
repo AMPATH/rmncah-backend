@@ -7,6 +7,7 @@ import { NestFactory, Reflector } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import {
   ClassSerializerInterceptor,
+  ConsoleLogger,
   Logger,
   ValidationPipe,
 } from '@nestjs/common';
@@ -15,6 +16,7 @@ import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AppModule, ObserveInstrument } from './app.module.js';
 import { HttpExceptionFilter } from './common/filters/http-exception.filter.js';
 import { auditContextMiddleware } from './shared/audit/audit-context.js';
+import { sanitizeUrl } from './common/utils/sanitize-url.js';
 import { ApiResponseInterceptor } from './common/interceptors/api-response.interceptor.js';
 
 // Prefer IPv4 to avoid SMTP connection timeouts caused by IPv6 routing.
@@ -53,6 +55,12 @@ async function bootstrap() {
 
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
     instrument: ObserveInstrument,
+    logger: new ConsoleLogger({
+      json: isProduction,
+      logLevels: isProduction
+        ? ['log', 'warn', 'error', 'fatal']
+        : ['verbose', 'debug', 'log', 'warn', 'error', 'fatal'],
+    }),
   });
 
   const httpLogger = new Logger('HTTP');
@@ -90,7 +98,8 @@ async function bootstrap() {
   // Lets AuditService attach request id, IP and user agent automatically.
   app.use(auditContextMiddleware);
 
-  // Assign a unique ID to every request and log its outcome.
+  // Assign a unique ID to every request. Keep production HTTP logs
+  // focused on security events; HttpExceptionFilter owns 5xx logging.
   app.use((request: Request, response: Response, next: NextFunction) => {
     const requestId = randomUUID();
     const startedAt = process.hrtime.bigint();
@@ -99,18 +108,37 @@ async function bootstrap() {
     response.setHeader('X-Request-ID', requestId);
 
     response.on('finish', () => {
+      const statusCode = response.statusCode;
+
+      // Avoid duplicate server-error logs; the exception filter logs 5xx
+      // responses with the exception stack trace.
+      if (statusCode >= 500) {
+        return;
+      }
+
+      const securityStatus = [401, 403, 429].includes(statusCode);
+
+      // In production, suppress routine successful and client-error traffic.
+      if (isProduction && !securityStatus) {
+        return;
+      }
+
       const durationMs =
         Number(process.hrtime.bigint() - startedAt) / 1_000_000;
 
-      httpLogger.log(
-        JSON.stringify({
-          requestId,
-          method: request.method,
-          path: request.path,
-          statusCode: response.statusCode,
-          durationMs: Number(durationMs.toFixed(2)),
-        }),
-      );
+      const logEntry = JSON.stringify({
+        requestId,
+        method: request.method,
+        path: sanitizeUrl(request.originalUrl),
+        statusCode,
+        durationMs: Number(durationMs.toFixed(2)),
+      });
+
+      if (securityStatus) {
+        httpLogger.warn(logEntry);
+      } else {
+        httpLogger.log(logEntry);
+      }
     });
 
     next();
@@ -170,14 +198,16 @@ async function bootstrap() {
 
   await app.listen(port);
 
-  console.log(`Application running on: http://localhost:${port}/api`);
-  console.log(
+  const startupLogger = new Logger('Bootstrap');
+
+  startupLogger.log(`Application listening on port ${port}`);
+  startupLogger.log(
     swaggerEnabled
-      ? `Swagger documentation: http://localhost:${port}/api/docs`
-      : 'Swagger documentation: disabled',
+      ? `Swagger documentation enabled at /api/docs`
+      : 'Swagger documentation disabled',
   );
-  console.log(`CORS allowed origins: ${allowedOrigins.join(', ')}`);
-  console.log(`Trusted proxy hops: ${trustProxyHops}`);
+  startupLogger.log(`CORS allowed origins: ${allowedOrigins.join(', ')}`);
+  startupLogger.log(`Trusted proxy hops: ${trustProxyHops}`);
 }
 
 await bootstrap();
