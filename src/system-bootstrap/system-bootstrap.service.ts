@@ -12,7 +12,6 @@ import { AccountStatus } from '../shared/users/enum/users.enum.js';
 import { Role } from '../shared/rbac/roles/entities/role.entity.js';
 import { SystemModule } from '../shared/rbac/enum/system-module.enum.js';
 import { UserRoleAssignment } from '../shared/rbac/user-role-assignments/entities/user-role-assignment.entity.js';
-import { Invitation } from '../shared/invitations/entities/invitation.entity.js';
 import { PasswordService } from '../auth/password.service.js';
 
 import {
@@ -38,8 +37,6 @@ export class SystemBootstrapService {
     private readonly userRepository: Repository<User>,
     @InjectRepository(Role)
     private readonly roleRepository: Repository<Role>,
-    @InjectRepository(SystemBootstrap)
-    private readonly bootstrapRepository: Repository<SystemBootstrap>,
   ) {}
 
   async bootstrapInitialAdmin(details: InitialAdminDetails) {
@@ -68,184 +65,85 @@ export class SystemBootstrapService {
 
     const passwordHash = await this.passwordService.hash(password);
 
-    let bootstrap = await this.bootstrapRepository.findOne({
-      where: { bootstrapKey: BOOTSTRAP_KEY },
-    });
-
-    let user: User;
-
-    if (bootstrap) {
-      if (bootstrap.status === SystemBootstrapStatus.COMPLETED) {
-        throw new ConflictException(
-          'Initial administrator bootstrap has already been completed.',
-        );
-      }
-
-      const existingAdmin = await this.userRepository.findOne({
-        where: { id: bootstrap.initialAdminUserId },
-      });
-
-      if (!existingAdmin) {
-        throw new NotFoundException(
-          'The initial administrator account could not be found.',
-        );
-      }
-
-      user = existingAdmin;
-
-      if (user.email.toLowerCase() !== email) {
-        throw new ConflictException(
-          'Initial administrator bootstrap has already started with a different email address.',
-        );
-      }
-
-      if (user.status !== AccountStatus.PENDING) {
-        throw new ConflictException(
-          'The initial administrator account is no longer pending.',
-        );
-      }
-    } else {
-      user = await this.dataSource.transaction(async (manager) => {
-        const users = manager.getRepository(User);
-        const roles = manager.getRepository(Role);
-        const assignments = manager.getRepository(UserRoleAssignment);
-        const bootstraps = manager.getRepository(SystemBootstrap);
-
-        const existingUser = await users.findOne({
-          where: { email },
-          withDeleted: true,
-        });
-
-        if (existingUser) {
-          throw new ConflictException(
-            'An account with this email already exists. Bootstrap will not modify an existing account.',
-          );
-        }
-
-        const adminRole = await roles.findOne({
-          where: { code: 'SYSTEM_ADMIN', isActive: true },
-        });
-
-        if (!adminRole || adminRole.module !== SystemModule.PLATFORM) {
-          throw new NotFoundException(
-            'The active platform SYSTEM_ADMIN role was not found. Run the RBAC seed first.',
-          );
-        }
-
-        const newUser = users.create({
-          firstName,
-          lastName,
-          email,
-          phoneNumber: null,
-          invitationAcceptedAt: null,
-          passwordHash: null,
-          mustChangePassword: true,
-          cadreId: null,
-          status: AccountStatus.PENDING,
-          lastLoginAt: null,
-          createdBy: null,
-        });
-
-        const savedUser = await users.save(newUser);
-
-        const assignment = assignments.create({
-          userId: savedUser.id,
-          roleId: adminRole.id,
-          organizationAssignmentId: null,
-          assignedBy: null,
-          assignedAt: new Date(),
-          expiresAt: null,
-          revokedAt: null,
-          revokedBy: null,
-        });
-
-        await assignments.save(assignment);
-
-        const bootstrapRecord = bootstraps.create({
-          bootstrapKey: BOOTSTRAP_KEY,
-          initialAdminUserId: savedUser.id,
-          status: SystemBootstrapStatus.PENDING_INVITATION,
-        });
-
-        await bootstraps.save(bootstrapRecord);
-
-        return savedUser;
-      });
-
-      bootstrap = await this.bootstrapRepository.findOne({
-        where: { bootstrapKey: BOOTSTRAP_KEY },
-      });
-    }
-
-    if (!bootstrap) {
-      throw new Error(
-        'Initial administrator bootstrap record was not created.',
-      );
-    }
-
-    await this.dataSource.transaction(async (manager) => {
+    const user = await this.dataSource.transaction(async (manager) => {
       const users = manager.getRepository(User);
-      const invitations = manager.getRepository(Invitation);
+      const roles = manager.getRepository(Role);
+      const assignments = manager.getRepository(UserRoleAssignment);
       const bootstraps = manager.getRepository(SystemBootstrap);
 
-      const currentBootstrap = await bootstraps.findOne({
+      const existingBootstrap = await bootstraps.findOne({
         where: { bootstrapKey: BOOTSTRAP_KEY },
       });
 
-      if (
-        !currentBootstrap ||
-        currentBootstrap.initialAdminUserId !== user.id
-      ) {
-        throw new ConflictException(
-          'Initial administrator bootstrap record has changed.',
-        );
-      }
-
-      if (currentBootstrap.status === SystemBootstrapStatus.COMPLETED) {
+      if (existingBootstrap) {
         throw new ConflictException(
           'Initial administrator bootstrap has already been completed.',
         );
       }
 
-      const currentUser = await users.findOne({
-        where: { id: user.id },
+      const existingUser = await users.findOne({
+        where: { email },
+        withDeleted: true,
       });
 
-      if (!currentUser || currentUser.status !== AccountStatus.PENDING) {
+      if (existingUser) {
         throw new ConflictException(
-          'Initial administrator account is no longer pending.',
+          'An account with this email already exists. Bootstrap will not modify an existing account.',
         );
       }
 
-      const now = new Date();
+      const adminRole = await roles.findOne({
+        where: { code: 'SYSTEM_ADMIN', isActive: true },
+      });
 
-      await invitations
-        .createQueryBuilder()
-        .update(Invitation)
-        .set({ revokedAt: now })
-        .where('userId = :userId', { userId: user.id })
-        .andWhere('acceptedAt IS NULL')
-        .andWhere('revokedAt IS NULL')
-        .execute();
+      if (!adminRole || adminRole.module !== SystemModule.PLATFORM) {
+        throw new NotFoundException(
+          'The active platform SYSTEM_ADMIN role was not found. Run the RBAC seed first.',
+        );
+      }
 
-      await users.update(
-        { id: user.id },
-        {
-          passwordHash,
-          status: AccountStatus.ACTIVE,
-          mustChangePassword: false,
-          invitationAcceptedAt: null,
-        },
-      );
+      const newUser = users.create({
+        firstName,
+        lastName,
+        email,
+        phoneNumber: null,
+        invitationAcceptedAt: null,
+        passwordHash,
+        mustChangePassword: false,
+        cadreId: null,
+        status: AccountStatus.ACTIVE,
+        lastLoginAt: null,
+        createdBy: null,
+      });
 
-      await bootstraps.update(
-        { bootstrapKey: BOOTSTRAP_KEY },
-        { status: SystemBootstrapStatus.COMPLETED },
-      );
+      const savedUser = await users.save(newUser);
+
+      const assignment = assignments.create({
+        userId: savedUser.id,
+        roleId: adminRole.id,
+        organizationAssignmentId: null,
+        assignedBy: null,
+        assignedAt: new Date(),
+        expiresAt: null,
+        revokedAt: null,
+        revokedBy: null,
+      });
+
+      await assignments.save(assignment);
+
+      const bootstrapRecord = bootstraps.create({
+        bootstrapKey: BOOTSTRAP_KEY,
+        initialAdminUserId: savedUser.id,
+        status: SystemBootstrapStatus.COMPLETED,
+      });
+
+      await bootstraps.save(bootstrapRecord);
+
+      return savedUser;
     });
 
     return {
-      message: 'Initial system administrator activated successfully.',
+      message: 'Initial system administrator created successfully.',
       user: {
         id: user.id,
         firstName: user.firstName,
