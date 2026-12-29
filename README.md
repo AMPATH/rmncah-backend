@@ -181,6 +181,29 @@ Create a local environment file using the variable names and requirements in `sr
 
 At minimum, configure the database connection and the required frontend origin (`FRONTEND_URL`). Configure any mail, file-storage, JWT, and other provider settings required by the enabled modules.
 
+### Set up the database
+
+Before running setup, make sure that:
+
+- `.env` is filled in (see `.env.example`).
+- MySQL is running. The `DB_USERNAME` account must be allowed to create `DB_NAME`, unless the database already exists.
+- File storage (`STORAGE_*`) is running. The module seed uploads the curriculum PDFs to it, so the source PDFs must be present.
+- Dependencies, including development dependencies, are installed. The setup scripts build the project.
+
+Create the database, apply migrations and load the reference data:
+
+```bash
+npm run db:setup
+```
+
+It stops at the first failing step and can be run again on an existing database.
+
+Then create the first system administrator (interactive, once per database):
+
+```bash
+npm run bootstrap:admin
+```
+
 ### Build
 
 ```bash
@@ -260,6 +283,14 @@ migrationsRun: false
 ```
 
 Do not enable automatic schema synchronization in production.
+
+### Baseline migration
+
+The earlier migrations could not build an empty database and were replaced by a generated baseline, followed by a migration that adds the `CHECK` constraints.
+
+- A database created before the baseline must not run it directly. Back it up, confirm its schema matches, then mark the migrations as applied with TypeORM's `migration:run --fake`.
+- TypeORM does not generate `CHECK` constraints for MySQL. Add them in a hand-written migration.
+- A generated migration can hard-code the database name. Search for it and use `queryRunner.connection.options.database` instead.
 
 ### Inspect migrations
 
